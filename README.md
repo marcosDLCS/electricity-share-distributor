@@ -3,7 +3,7 @@
 > Unified Python CLI for residential community energy analytics (*comunidades de propietarios*) and optimal photovoltaic self-consumption distribution coefficients ($\beta_i$) in Spain under **Real Decreto 244/2019** & **Orden TED/1247/2021**.
 
 [![Python](https://img.shields.io/badge/Python-3.14+-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-2026.11.033-blue.svg)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-2026.12.001-blue.svg)](pyproject.toml)
 [![CLI Framework](https://img.shields.io/badge/CLI-Typer-009688?style=flat)](https://typer.tiangolo.com/)
 [![Terminal UI](https://img.shields.io/badge/UI-Rich-E9573F?style=flat)](https://rich.readthedocs.io/)
 [![Optimization](https://img.shields.io/badge/Solver-Water--Filling%20%2B%20HiGHS-00599C?style=flat)](https://scipy.org/)
@@ -31,7 +31,7 @@ It supports both **consumption-only workflows** (`esd summary`, `esd compare`, c
 - **⏱️ Time-Series Alignment & DST:** Synchronizes timestamps across leap years, missing intervals, and European DST switches (23h spring jump, 25h autumn transition conserved within each file prior to cross-file deduplication).
 - **🧮 Vectorized Regulatory Optimization Engine:** Solves monthly and fortnight (24 half-month) models under **Real Decreto 244/2019** via exact separable-concave water-filling (cross-verified against `scipy.optimize.linprog(method='highs')`) alongside dynamic 24-hour schedules under **Orden TED/1247/2021** and optional per-CUPS `min_share`/`max_share` bylaws.
 - **📋 Annual Prevision & 4-Way Progression:** Formulates normalized Jan–Dec schedules with exact per-month $1/k_m$ calendar scaling and contrasts Current No-Share vs. Monthly Share vs. Fortnight Share vs. Hourly Share.
-- **🖥️ 80-Column Rich UI & Deliverables:** Renders decluttered 80-column tables, writes streaming styled `.xlsx` workbooks on `--curate-only`, exports **6 timestamped `.output/` deliverables**, supports bilingual EN/ES i18n, bumps CalVer automatically, and audits GDPR compliance via `src.security`.
+- **🖥️ 80-Column Rich UI & Deliverables:** Renders decluttered 80-column tables, writes streaming styled `.xlsx` workbooks on `--curate-only`, exports **7 timestamped `.output/` deliverables**, supports bilingual EN/ES i18n, bumps CalVer automatically, and audits GDPR compliance via `src.security`.
 
 ---
 
@@ -113,7 +113,7 @@ esd init [--lang en|es] [--precision 0|1|2]
 esd doctor                      # Audit data health & date overlap
 esd summary                     # 100.00% fair-share consumption tables
 esd compare -y 2024 -y 2025     # YoY comparison & SVG charts
-esd calculate                   # Optimize shares + export 6 .output/ files
+esd calculate                   # Optimize shares + export 7 .output/ files
 ```
 
 ---
@@ -205,9 +205,9 @@ esd compare -y 2024 -y 2025 [--no-charts] [--html] [--lang en|es]
 | `--lang` | `-l` | Language override (`en` or `es`) | From config |
 
 ### `esd calculate`
-Config-first flagship command. Reads workspace paths, precision, and participating supplies from `.esd_config.json` and `cups.json` (respecting `min_share`/`max_share` bylaws), auto-curates `.curated/esd.csv` when missing/stale (skipping heavy Excel writes unless `--curate-only` is passed), fetches missing Open-Meteo weather archives, reconciles primary CUPS fake zeros, computes monthly, fortnight, and 24h coefficients, renders 80-column summaries, and exports **6 timestamped `.output/` deliverables**:
+Config-first flagship command. Reads workspace paths, precision, and participating supplies from `.esd_config.json` and `cups.json` (respecting `min_share`/`max_share` bylaws), auto-curates `.curated/esd.csv` when missing/stale (skipping heavy Excel writes unless `--curate-only` is passed), fetches missing Open-Meteo weather archives, reconciles primary CUPS fake zeros, computes monthly, fortnight, and 24h coefficients, renders 80-column summaries, and exports **7 timestamped `.output/` deliverables**:
 ```bash
-esd calculate                 # Auto-curate if needed + optimize + export 6 deliverables
+esd calculate                 # Auto-curate if needed + optimize + export 7 deliverables
 esd calculate --refresh       # Refresh Open-Meteo weather & force full re-curation
 esd calculate --curate-only   # Build CSV + styled Excel datasets in .curated/ and exit
 ```
@@ -221,6 +221,7 @@ esd calculate --curate-only   # Build CSV + styled Excel datasets in .curated/ a
 | `*_esd_interactive_report.html` | HTML (Standalone) | Accessible 6-chapter ES/EN community CUPS story: clickable 4-col active CUPS table (latest complete year), Y-split fake-zero diagram, multi-year Consumption, Weather (Day Types via daylight WMO codes & Insights) & Generation graphs, seasonal spotlight, 4-step sharing + CO₂/home equivalences, 12-term glossary with localized new-tab links & Light/Dark/High-Contrast themes |
 | `*_esd_monthly_shares.csv` | CSV (`;`) | Full monthly allocation and energy balance per CUPS |
 | `*_esd_monthly_shares_lite.csv` | CSV (`;`) | Compact monthly share matrix (CUPS vs. months `01`..`12`) |
+| `*_esd_monthly_generation.csv` | CSV (`;`) | Monthly solar PV generation across all available generation data (`year`, `month`, `period`, `generation_kwh`, `daily_avg_kwh`, observed/calendar days, observed hours, `complete_month`) |
 | `*_esd_fortnight_shares.csv` | CSV (`;`) | Full fortnight allocation (`1`: days 1–15, `2`: days 16–end) and energy balance per CUPS |
 | `*_esd_fortnight_shares_lite.csv` | CSV (`;`) | Compact fortnight share matrix (CUPS vs. fortnights `01-1`..`12-2`) |
 | `*_esd_hourly_shares.csv` | CSV (`;`) | Hourly time-series shares (1% active floor) and integer Solar Efficiency Index (`0`–`100`) |

@@ -82,6 +82,7 @@ def test_calculation_service_execution(tmp_path: Path) -> None:
     assert res.metadata.cups_count > 0
     assert len(res.exported_paths) > 0
     assert all(p.exists() for p in res.exported_paths)
+    assert any("_esd_monthly_generation.csv" in p.name for p in res.exported_paths)
 
 
 def test_calculation_service_include_baselines_on_demand(tmp_path: Path) -> None:
@@ -301,3 +302,56 @@ def test_unified_coordinate_resolution_prioritizes_primary_and_isolates_custom_d
     isolated_cons.mkdir(parents=True)
     curator_isolated = DataCurator(consumption_dir=isolated_cons)
     assert curator_isolated.get_default_location() is None
+
+
+def test_calculation_service_monthly_generation_includes_non_overlapping_months(
+    tmp_path: Path,
+) -> None:
+    """Verify *_esd_monthly_generation.csv includes all months from generation.csv even outside esd.csv."""
+    import pandas as pd
+
+    curated_dir = tmp_path / "curated"
+    output_dir = tmp_path / "output"
+    curated_dir.mkdir()
+    output_dir.mkdir()
+
+    c1 = "ES0021000000000001AA"
+    c2 = "ES0021000000000002BB"
+    esd_csv = curated_dir / "esd.csv"
+    esd_csv.write_text(
+        "\n".join(
+            [
+                "timestamp;year;month;day;hour;day_of_week;is_weekend;cups_id;use;consumption;community_demand;generation;self_consumption;exported_energy;imported_energy;temperature;cloud_cover",
+                f"2026-05-01 12:00:00;2026;5;1;12;Friday;False;{c1};Aerotermia;6,0;8,0;10,0;6,0;4,0;0,0;22,0;10",
+                f"2026-05-01 12:00:00;2026;5;1;12;Friday;False;{c2};Garaje;2,0;8,0;10,0;0,0;0,0;0,0;22,0;10",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    gen_csv = curated_dir / "generation.csv"
+    gen_csv.write_text(
+        "\n".join(
+            [
+                "timestamp;year;month;day;hour;day_of_week;is_weekend;generation;consumption;self_consumption;exported_energy;imported_energy",
+                "2025-12-22 12:00:00;2025;12;22;12;Monday;False;4,5;2,0;2,0;2,5;0,0",
+                "2026-05-01 12:00:00;2026;5;1;12;Friday;False;10,0;6,0;6,0;4,0;0,0",
+                "2026-11-15 12:00:00;2026;11;15;12;Sunday;True;7,25;1,0;1,0;6,25;0,0",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    req = CalculationRequest(
+        consumption_dir=tmp_path / "missing_cons",
+        generation_dir=tmp_path / "missing_gen",
+        curated_dir=esd_csv,
+        output_dir=output_dir,
+        strategy=OptimizationStrategy.OPTIMAL,
+        precision=0,
+    )
+    res = CalculationService.execute(req)
+    gen_out = next(p for p in res.exported_paths if "_esd_monthly_generation.csv" in p.name)
+    df = pd.read_csv(gen_out, sep=";", decimal=",", dtype={"month": str, "period": str})
+    assert list(df["period"]) == ["2025-12", "2026-05", "2026-11"]
+    assert list(df["generation_kwh"]) == [4.5, 10.0, 7.25]

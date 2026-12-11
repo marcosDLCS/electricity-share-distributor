@@ -171,7 +171,7 @@ esd compare [-y 2024 -y 2025] [--no-charts] [--html]
 graph TD
     A[Raw Input Data in .input/] --> B[esd doctor: Pre-flight Health Audit]
     B --> C[Auto-Curation / --curate-only: Reconcile Fake Zeros]
-    C --> D[esd calculate: Vectorized Optimization & 6 Exports]
+    C --> D[esd calculate: Vectorized Optimization & 7 Exports]
     D --> E[Deliverables in .output/ ready for Utility DSO]
 ```
 
@@ -189,7 +189,7 @@ esd doctor [--verbose]
 ```
 
 ### Step 3: Automatic Curation, Weather Fetching & PV Optimization (`esd calculate`)
-`esd calculate` runs using your persistent configuration in `.esd_config.json`, evaluates strictly the participating CUPS configured in `.input/cups/cups.json`, computes monthly, fortnight (24 half-month periods), and dynamic 24-hour diurnal distribution coefficients via vectorized water-filling (cross-verified against SciPy's HiGHS LP solver), renders 80-column terminal summary, trajectory, and matrix tables, and writes all **6 `.output/` deliverables**:
+`esd calculate` runs using your persistent configuration in `.esd_config.json`, evaluates strictly the participating CUPS configured in `.input/cups/cups.json`, computes monthly, fortnight (24 half-month periods), and dynamic 24-hour diurnal distribution coefficients via vectorized water-filling (cross-verified against SciPy's HiGHS LP solver), renders 80-column terminal summary, trajectory, and matrix tables, and writes all **7 `.output/` deliverables**:
 
 > [!TIP]
 > **Automatic Curation & Weather Downloads:** You do not need to run separate preparation commands. Whenever `.curated/esd.csv` is missing or out of sync with `cups.json`, `esd calculate` automatically executes the 3-stage curation pipeline first and fetches any missing Open-Meteo historical weather archives (deduplicating repeated community coordinates across CUPS and storing `{YYYY}_{lat}_{lon}_weather.csv`). Pass `--refresh` to force fresh Open-Meteo downloads and full re-curation, or `--curate-only` to generate `.curated/*.csv` and sibling styled Excel workbooks without running optimization.
@@ -203,7 +203,7 @@ Example `.input/cups/cups.json` configuration (synthetic identifiers only, with 
 ```
 
 ```bash
-esd calculate                 # Auto-curate if needed + optimize + export 6 deliverables
+esd calculate                 # Auto-curate if needed + optimize + export 7 deliverables
 esd calculate --refresh       # Re-fetch Open-Meteo weather & force full re-curation
 esd calculate --curate-only   # Build CSV & styled Excel datasets in .curated/ only
 ```
@@ -223,6 +223,7 @@ esd clean [--force]
 | `*_esd_interactive_report.html` | HTML (Standalone) | `calculate`: Accessible 6-chapter EN/ES community CUPS storytelling report (`esd.csv` primary weather + pre-solar CSV fallback) with clean editorial header, interactive 4-column active CUPS table (`cups.json`, latest complete year ref. consumption), Consumption, Weather (Day Types by daylight WMO `weather_code` + Weather–Energy cross-insights) & Generation line graphs (`[Inc]` aware), redesigned Y-split behind-the-meter diagram, Winter vs. Summer spotlight, Monthly Balance legend, 4-step collective sharing story, everyday CO₂/household equivalences, 12-term glossary with localized new-tab external links, Light/Dark/High-Contrast themes & text-size controls. |
 | `*_esd_monthly_shares.csv` | CSV (`;`) | `calculate`: Monthly allocation breakdown per CUPS: consumption, generation, share percentage ($\beta_i$ %), self-consumed kWh, solar surplus & remaining grid demand ordered by month and `use`. |
 | `*_esd_monthly_shares_lite.csv` | CSV (`;`) | `calculate`: Compact monthly $\beta_i$ % matrix with CUPS (`cups`, `use`) on the Y axis and months (`01`..`12`) on the X axis. |
+| `*_esd_monthly_generation.csv` | CSV (`;`) | `calculate`: Monthly solar PV generation summary across all available generation data (`year`, `month`, `period`, `generation_kwh`, `daily_avg_kwh`, `days_observed`, `days_in_month`, `hours_observed`, `complete_month`). |
 | `*_esd_fortnight_shares.csv` | CSV (`;`) | `calculate`: Fortnight (`1`: days 1–15, `2`: days 16–end) allocation breakdown per CUPS with monthly half-period balances. |
 | `*_esd_fortnight_shares_lite.csv` | CSV (`;`) | `calculate`: Compact fortnight $\beta_i$ % matrix with CUPS (`cups`, `use`) on the Y axis and fortnights (`01-1`..`12-2`) on the X axis. |
 | `*_esd_hourly_shares.csv` | CSV (`;`) | `calculate`: Full hourly series recording consumption, generation, shares (1% active floor) and integer Solar Efficiency Index (`0`–`100`). |

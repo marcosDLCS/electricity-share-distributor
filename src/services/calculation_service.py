@@ -325,6 +325,7 @@ class CalculationService:
             precision=request.precision,
             aligned_dataset=aligned,
             story_context=story_context,
+            generation_df=generation_df,
         )
 
         return CalculationResult(

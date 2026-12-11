@@ -171,7 +171,7 @@ esd compare [-y 2024 -y 2025] [--no-charts] [--html]
 graph TD
     A[Datos Brutos en .input/] --> B[esd doctor: Auditoría Previa de Calidad]
     B --> C[Curado Automático / --curate-only: Falsos Ceros]
-    C --> D[esd calculate: Optimización Vectorizada y 6 Exportaciones]
+    C --> D[esd calculate: Optimización Vectorizada y 7 Exportaciones]
     D --> E[Entregables en .output/ listos para la Distribuidora]
 ```
 
@@ -189,7 +189,7 @@ esd doctor [--verbose]
 ```
 
 ### Paso 3: Curado Automático, Clima y Optimización Solar Colectiva (`esd calculate`)
-`esd calculate` se ejecuta apoyándose en tu configuración persistente de `.esd_config.json`, evalúa estrictamente los CUPS participantes definidos en `.input/cups/cups.json`, calcula los coeficientes óptimos mensuales, quincenales (24 periodos de medio mes: días 1–15 y días 16–fin) y horarios de 24 horas mediante *water-filling* vectorizado (verificado frente al solver PL HiGHS de SciPy), presenta tablas resumen, trayectoria y matriz en terminales de 80 columnas, y exporta los **6 entregables en `.output/`**:
+`esd calculate` se ejecuta apoyándose en tu configuración persistente de `.esd_config.json`, evalúa estrictamente los CUPS participantes definidos en `.input/cups/cups.json`, calcula los coeficientes óptimos mensuales, quincenales (24 periodos de medio mes: días 1–15 y días 16–fin) y horarios de 24 horas mediante *water-filling* vectorizado (verificado frente al solver PL HiGHS de SciPy), presenta tablas resumen, trayectoria y matriz en terminales de 80 columnas, y exporta los **7 entregables en `.output/`**:
 
 > [!TIP]
 > **Curado Automático y Descarga Meteorológica Integrada:** No necesitas ejecutar comandos intermedios manuales. Siempre que `.curated/esd.csv` falte o quede desactualizado respecto a `cups.json`, `esd calculate` ejecuta automáticamente el pipeline de curado en 3 etapas y descarga los archivos históricos faltantes de Open-Meteo (deduplicando coordenadas repetidas entre CUPS de la misma finca en `{YYYY}_{lat}_{lon}_weather.csv`). Usa `--refresh` para forzar nueva descarga climática y recura completo, o `--curate-only` para generar solo los datasets `.csv` y libros Excel estilizados en `.curated/`.
@@ -203,7 +203,7 @@ Ejemplo de configuración en `.input/cups/cups.json` (solo identificadores sint�
 ```
 
 ```bash
-esd calculate                 # Curado automático + optimización + 6 entregables
+esd calculate                 # Curado automático + optimización + 7 entregables
 esd calculate --refresh       # Descarga meteorológica + recura forzada + cálculo
 esd calculate --curate-only   # Genera CSV y libros Excel estilizados en .curated/
 ```
@@ -223,6 +223,7 @@ esd clean [--force]
 | `*_esd_interactive_report.html` | HTML (Independiente) | `calculate`: Informe narrativo vecinal ES/EN accesible de 6 capítulos para CUPS comunitarios (`esd.csv` como fuente climática principal + CSV previos presolares), cabecera editorial limpia, tabla interactiva de CUPS activos en 4 columnas (`cups.json`, último año completo), gráficos de Consumo, Clima (Tipos de día por código WMO diurno `weather_code` + `is_day` y lecturas clima-energía) y Generación (`[Inc]`), esquema bifurcado de «falso cero», comparativa invierno-verano, leyenda del balance mensual, progresión en 4 pasos, equivalencias cotidianas y CO₂, glosario de 12 conceptos con enlaces localizados en nueva pestaña, temas claro/oscuro/alto contraste y ajuste tipográfico. |
 | `*_esd_monthly_shares.csv` | CSV (`;`) | `calculate`: Desglose mensual completo por CUPS: consumo, generación, porcentaje ($\beta_i$ %), kWh autoconsumidos, excedentes y demanda residual, ordenado por mes y `use`. |
 | `*_esd_monthly_shares_lite.csv` | CSV (`;`) | `calculate`: Matriz mensual compacta con porcentajes de reparto $\beta_i$ % (`cups`, `use` en eje Y frente a meses `01`..`12` en eje X). |
+| `*_esd_monthly_generation.csv` | CSV (`;`) | `calculate`: Resumen mensual de generación solar FV en todos los datos de generación disponibles (`year`, `month`, `period`, `generation_kwh`, `daily_avg_kwh`, `days_observed`, `days_in_month`, `hours_observed`, `complete_month`). |
 | `*_esd_fortnight_shares.csv` | CSV (`;`) | `calculate`: Desglose quincenal completo (`1`: días 1–15, `2`: días 16–fin) y balance energético por CUPS. |
 | `*_esd_fortnight_shares_lite.csv` | CSV (`;`) | `calculate`: Matriz quincenal compacta con porcentajes de reparto $\beta_i$ % (`cups`, `use` frente a quincenas `01-1`..`12-2`). |
 | `*_esd_hourly_shares.csv` | CSV (`;`) | `calculate`: Serie temporal horaria con consumo, producción, cuotas (suelo activo del 1%) e Índice de Eficiencia Solar entero (`0`–`100`). |
