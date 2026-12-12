@@ -176,8 +176,8 @@ STRUCTURED_TRANSLATIONS: dict[str, dict[str, dict[str, str]]] = {
             "title_config": "⚙️ Active Configuration",
             "title_doctor_gaps": "⚠️ Detected Missing Interval Gaps",
             "title_doctor_sources": "📊 Data Sources (Generation & Weather)",
-            "title_monthly_consumption_yoy": "⚡ Monthly Community Consumption (kWh)",
-            "title_monthly_generation_yoy": "🌞 Monthly PV Generation (kWh)",
+            "title_monthly_consumption_yoy": "⚡ Monthly Community Consumption",
+            "title_monthly_generation_yoy": "🌞 Monthly PV Generation",
             "title_weather": "☀️ OPEN-METEO HOURLY WEATHER INGESTION",
         },
         "export": {
@@ -335,8 +335,8 @@ STRUCTURED_TRANSLATIONS: dict[str, dict[str, dict[str, str]]] = {
             "title_config": "⚙️ Configuración Activa",
             "title_doctor_gaps": "⚠️ Huecos e Intervalos Faltantes Detectados",
             "title_doctor_sources": "📊 Orígenes de Datos (Generación y Clima)",
-            "title_monthly_consumption_yoy": "⚡ Consumo Mensual Comunitario (kWh)",
-            "title_monthly_generation_yoy": "🌞 Generación Solar Mensual (kWh)",
+            "title_monthly_consumption_yoy": "⚡ Consumo Mensual Comunitario",
+            "title_monthly_generation_yoy": "🌞 Generación Solar Mensual",
             "title_weather": "☀️ INGESTA METEOROLÓGICA HORARIA OPEN-METEO",
         },
         "export": {

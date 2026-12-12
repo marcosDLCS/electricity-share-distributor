@@ -157,16 +157,18 @@ def test_cli_calculate_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert "COLLECTIVE SELF-CONSUMPTION COMMUNITY SUMMARY" in out
     assert "Fortnight Share" not in out
     assert "Month-by-Month Community Energy Trajectory" not in out
-    assert "Monthly Community Consumption (kWh)" in out
-    assert "Monthly PV Generation (kWh)" in out
+    assert "Monthly Community Consumption" in out
+    assert "Monthly PV Generation" in out
+    assert "January" in out
+    assert " kWh" in out
     assert "Distribution Share" in out
     assert "Generated files" in out
     assert "• " in out
     assert "CUPS" in out
 
     idx_overview = out.index("COLLECTIVE SELF-CONSUMPTION COMMUNITY SUMMARY")
-    idx_cons = out.index("Monthly Community Consumption (kWh)")
-    idx_gen = out.index("Monthly PV Generation (kWh)")
+    idx_cons = out.index("Monthly Community Consumption")
+    idx_gen = out.index("Monthly PV Generation")
     idx_shares = out.index("Distribution Share")
     idx_files = out.index("Generated files")
     assert idx_overview < idx_cons < idx_gen < idx_shares < idx_files
@@ -341,8 +343,10 @@ def test_cli_calculate_spanish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert "RESUMEN DE LA COMUNIDAD DE AUTOCONSUMO COLECTIVO" in out
     assert "Reparto Quincenal" not in out
     assert "Trayectoria Energética Mensual" not in out
-    assert "Consumo Mensual Comunitario (kWh)" in out
-    assert "Generación Solar Mensual (kWh)" in out
+    assert "Consumo Mensual Comunitario" in out
+    assert "Generación Solar Mensual" in out
+    assert "Enero" in out
+    assert " kWh" in out
     assert "Matriz Sugerida de Coeficientes" in out
     assert "Archivos generados" in out
     assert "• " in out
@@ -350,8 +354,8 @@ def test_cli_calculate_spanish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert "Propuesta de Coeficientes Mensuales" not in out
 
     idx_overview = out.index("RESUMEN DE LA COMUNIDAD DE AUTOCONSUMO COLECTIVO")
-    idx_cons = out.index("Consumo Mensual Comunitario (kWh)")
-    idx_gen = out.index("Generación Solar Mensual (kWh)")
+    idx_cons = out.index("Consumo Mensual Comunitario")
+    idx_gen = out.index("Generación Solar Mensual")
     idx_shares = out.index("Matriz Sugerida de Coeficientes")
     idx_files = out.index("Archivos generados")
     assert idx_overview < idx_cons < idx_gen < idx_shares < idx_files

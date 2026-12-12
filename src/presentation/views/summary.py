@@ -151,6 +151,8 @@ def render_monthly_yoy_table(
         return
 
     display_years = sorted(series_by_year.keys())[-2:]
+    year_col_width = 18 if len(display_years) == 2 else 39
+
     table = Table(
         title=f"[title]{title}[/title]",
         box=box.ROUNDED,
@@ -159,17 +161,19 @@ def render_monthly_yoy_table(
         padding=(0, 1),
         show_lines=False,
     )
-    table.add_column(t("col_month", lang=lang), style="value.strong", no_wrap=True)
+    table.add_column(t("col_month", lang=lang), style="value.strong", width=19, no_wrap=True)
     for yr in display_years:
-        table.add_column(str(yr), justify="right", style=value_style, no_wrap=True)
-    table.add_column(t("col_yoy_var", lang=lang), justify="right", no_wrap=True)
+        table.add_column(
+            str(yr), justify="right", style=value_style, width=year_col_width, no_wrap=True
+        )
+    table.add_column(t("col_yoy_var", lang=lang), justify="right", width=10, no_wrap=True)
 
     has_incomplete = False
     comparable_months: list[int] = []
 
     for m_idx in range(12):
         month_num = m_idx + 1
-        m_label = get_month_name(month_num, lang=lang, short=True)
+        m_label = get_month_name(month_num, lang=lang, short=False)
         year_cells: list[str] = []
         month_complete = True
 
@@ -182,10 +186,10 @@ def render_monthly_yoy_table(
                 month_complete = False
             elif status == "incomplete":
                 has_incomplete = True
-                year_cells.append(f"[warning]{val:,.1f}*[/warning]")
+                year_cells.append(f"[warning]{val:,.1f} kWh*[/warning]")
                 month_complete = False
             else:
-                year_cells.append(f"{val:,.1f}")
+                year_cells.append(f"{val:,.1f} kWh")
 
         if month_complete:
             comparable_months.append(month_num)
@@ -209,7 +213,7 @@ def render_monthly_yoy_table(
         if len(comparable_months) == 12:
             total_label = total_word
         elif len(comparable_months) == 1:
-            m_name = get_month_name(comparable_months[0], lang=lang, short=True)
+            m_name = get_month_name(comparable_months[0], lang=lang, short=False)
             total_label = f"{total_word} ({m_name})"
         elif comparable_months == list(range(comparable_months[0], comparable_months[-1] + 1)):
             start_m = get_month_name(comparable_months[0], lang=lang, short=True)
@@ -224,7 +228,7 @@ def render_monthly_yoy_table(
             yr_vals = [series_by_year[yr].values[m - 1] for m in comparable_months]
             tot_val = sum(v for v in yr_vals if v is not None)
             total_vals.append(tot_val)
-            total_cells.append(f"[value.strong]{tot_val:,.1f}[/value.strong]")
+            total_cells.append(f"[value.strong]{tot_val:,.1f} kWh[/value.strong]")
 
         if len(display_years) == 2 and total_vals[0] > 0.0:
             tot_pct = ((total_vals[1] - total_vals[0]) / total_vals[0]) * 100.0
@@ -237,7 +241,7 @@ def render_monthly_yoy_table(
         for yr in display_years:
             non_null = [v for v in series_by_year[yr].values if v is not None]
             if non_null:
-                total_cells.append(f"[value.strong]{sum(non_null):,.1f}[/value.strong]")
+                total_cells.append(f"[value.strong]{sum(non_null):,.1f} kWh[/value.strong]")
             else:
                 total_cells.append("[dimmed]-[/dimmed]")
         tot_pct_cell = "[dimmed]-[/dimmed]"

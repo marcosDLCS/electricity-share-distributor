@@ -524,11 +524,16 @@ def test_render_monthly_yoy_tables_and_edge_cases(monkeypatch: pytest.MonkeyPatc
     assert "2024" not in out_en
     assert "2025" in out_en
     assert "2026" in out_en
+    assert "January" in out_en
+    assert "February" in out_en
+    assert "December" in out_en
+    assert "900.0 kWh" in out_en
     assert "-10.0%" in out_en
-    assert "400.0*" in out_en
+    assert "400.0 kWh*" in out_en
     assert "* Incomplete month" in out_en
     assert "Total (Jan-Feb)" in out_en
-    # Comparable total: 2025 = 1,000.0, 2026 = 1,000.0 -> 0.0%
+    # Comparable total: 2025 = 1,000.0 kWh, 2026 = 1,000.0 kWh -> 0.0%
+    assert "1,000.0 kWh" in out_en
     assert "0.0%" in out_en
 
     # Single year generation table -> '-' in Var % column, and Spanish rendering <= 80 cols
@@ -541,14 +546,27 @@ def test_render_monthly_yoy_tables_and_edge_cases(monkeypatch: pytest.MonkeyPatc
     )
     summary_view.render_monthly_generation_yoy_table(gen_hist, lang="es")
     out_es = buf.getvalue()
-    assert "Generación Solar Mensual (kWh)" in out_es
+    assert "Generación Solar Mensual" in out_es
+    assert "Enero" in out_es
+    assert "Septiembre" in out_es
+    assert "Diciembre" in out_es
+    assert "900.0 kWh" in out_es
     assert "* Mes incompleto" in out_es
     assert "-" in out_es
 
-    # Verify plain-text width <= 80 cols
+    # Verify plain-text width <= 80 cols and exact equal 78-col width across both tables
     con_plain = Console(file=StringIO(), width=80, force_terminal=False, theme=CUSTOM_THEME)
     monkeypatch.setattr(summary_view, "console", con_plain)
     summary_view.render_monthly_consumption_yoy_table(cons_hist, lang="en")
+    cons_lines = con_plain.file.getvalue().splitlines()  # type: ignore[attr-defined]
+
+    con_gen_1yr = Console(file=StringIO(), width=80, force_terminal=False, theme=CUSTOM_THEME)
+    monkeypatch.setattr(summary_view, "console", con_gen_1yr)
+    summary_view.render_monthly_generation_yoy_table(gen_hist, lang="es")
+    gen_1yr_lines = con_gen_1yr.file.getvalue().splitlines()  # type: ignore[attr-defined]
+
+    con_gen_2yr = Console(file=StringIO(), width=80, force_terminal=False, theme=CUSTOM_THEME)
+    monkeypatch.setattr(summary_view, "console", con_gen_2yr)
     summary_view.render_monthly_generation_yoy_table(
         GenerationHistoryData(
             years=[2025, 2026],
@@ -557,8 +575,13 @@ def test_render_monthly_yoy_tables_and_edge_cases(monkeypatch: pytest.MonkeyPatc
         ),
         lang="es",
     )
-    plain_text = con_plain.file.getvalue()  # type: ignore[attr-defined]
-    assert max(len(line) for line in plain_text.splitlines()) <= 80
+    gen_2yr_lines = con_gen_2yr.file.getvalue().splitlines()  # type: ignore[attr-defined]
+
+    cons_widths = {len(ln) for ln in cons_lines if ln.startswith("╭")}
+    gen_1yr_widths = {len(ln) for ln in gen_1yr_lines if ln.startswith("╭")}
+    gen_2yr_widths = {len(ln) for ln in gen_2yr_lines if ln.startswith("╭")}
+    assert cons_widths == gen_1yr_widths == gen_2yr_widths == {78}
+    assert max(len(ln) for ln in cons_lines + gen_1yr_lines + gen_2yr_lines) <= 80
 
 
 def test_render_export_success_one_per_line(
