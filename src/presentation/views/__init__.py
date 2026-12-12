@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from importlib import import_module
-from typing import Any
 
 _LAZY_EXPORTS: dict[str, str] = {
     "MONTH_ABBR_EN": "src.presentation.views.common",
@@ -29,7 +28,7 @@ _LAZY_EXPORTS: dict[str, str] = {
 __all__ = list(_LAZY_EXPORTS)
 
 
-def __getattr__(name: str) -> Any:
+def __getattr__(name: str) -> object:
     """Resolve exported presentation view symbols lazily without loading pandas/scipy upfront."""
     module_path = _LAZY_EXPORTS.get(name)
     if module_path is None:

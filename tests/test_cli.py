@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import pytest
 from typer.testing import CliRunner
@@ -450,7 +449,7 @@ def test_cli_doctor_handles_esd_error(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.domain.exceptions import IngestionError
     from src.services.doctor_service import DoctorService
 
-    def mock_execute(*args: Any, **kwargs: Any) -> Any:
+    def mock_execute(*args: object, **kwargs: object) -> object:
         raise IngestionError("Simulated ingestion error in DoctorService")
 
     monkeypatch.setattr(DoctorService, "execute", mock_execute)
@@ -467,10 +466,10 @@ def test_cli_subcommands_unified_esd_error_handling(monkeypatch: pytest.MonkeyPa
     from src.services.calculation_service import CalculationRequest, CalculationService
     from src.services.curation_service import CurationService
 
-    def mock_curation_execute(*args: Any, **kwargs: Any) -> Any:
+    def mock_curation_execute(*args: object, **kwargs: object) -> object:
         raise CurationError("Mock curation failure")
 
-    def mock_calc_execute(req: CalculationRequest, **kwargs: Any) -> Any:
+    def mock_calc_execute(req: CalculationRequest, **kwargs: object) -> object:
         if req.refresh:
             raise ValidationError("Mock weather refresh failure")
         raise OptimizationError("Mock calculation failure")
@@ -509,7 +508,7 @@ def test_cli_calculate_refresh_and_curate_only_flags(
     captured_requests: list[CalculationRequest] = []
     curate_rendered = False
 
-    def mock_calc_execute(req: CalculationRequest, **kwargs: Any) -> MagicMock:
+    def mock_calc_execute(req: CalculationRequest, **kwargs: object) -> MagicMock:
         captured_requests.append(req)
         mock_res = MagicMock()
         cur_mock = MagicMock()
@@ -523,7 +522,7 @@ def test_cli_calculate_refresh_and_curate_only_flags(
         mock_res.exported_paths = []
         return mock_res
 
-    def mock_render_curate(**kwargs: Any) -> None:
+    def mock_render_curate(**kwargs: object) -> None:
         nonlocal curate_rendered
         curate_rendered = True
 

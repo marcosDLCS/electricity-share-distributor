@@ -5,7 +5,7 @@ from __future__ import annotations
 import calendar
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final, overload
 
 import numpy as np
 import pandas as pd
@@ -27,7 +27,15 @@ if TYPE_CHECKING:
 FORMULA_INJECTION_PREFIXES: Final[tuple[str, ...]] = ("=", "+", "-", "@", "\t", "\r")
 
 
-def sanitize_formula_injection(value: Any) -> Any:
+@overload
+def sanitize_formula_injection(value: str) -> str: ...
+
+
+@overload
+def sanitize_formula_injection[T](value: T) -> T: ...
+
+
+def sanitize_formula_injection(value: object) -> object:
     """Neutralize spreadsheet formula injection by prefixing risky strings with a single quote.
 
     Prefixes string values starting with '=', '+', '-', '@', '\\t', or '\\r'
@@ -47,6 +55,12 @@ def sanitize_formula_injection(value: Any) -> Any:
     ):
         return f"'{value}"
     return value
+
+
+def _format_export_kwh(val: float, decimals: int | None) -> float:
+    """Preserve full float precision by default, rounding only when decimals is specified."""
+    val_f = float(val)
+    return round(val_f, decimals) if decimals is not None else val_f
 
 
 def _sanitize_dataframe_strings(df: pd.DataFrame) -> pd.DataFrame:
@@ -313,7 +327,7 @@ class ReportExporter:
         ts_idx = headers.index("timestamp") if "timestamp" in headers else None
         df_clean = df_out.astype(object).where(pd.notna(df_out), None)
 
-        current_hour_key: Any = None
+        current_hour_key: object = None
         hour_toggle = 0
         for row_vals in df_clean.itertuples(index=False, name=None):
             h_key = row_vals[ts_idx] if ts_idx is not None else None
@@ -430,6 +444,7 @@ class ReportExporter:
         opt_result: OptimizationResult,
         precision: int | None = None,
         timestamp: str | None = None,
+        decimals: int | None = None,
     ) -> Path:
         """Export monthly distribution shares and energy balance per CUPS as CSV."""
         from src.config import get_precision
@@ -449,12 +464,12 @@ class ReportExporter:
                         "month": c.month,
                         "cups": c.cups,
                         "use": use_val,
-                        "consumption_kwh": round(c.consumption_kwh, 2),
-                        "generation_kwh": round(m.total_generation_kwh, 2),
+                        "consumption_kwh": _format_export_kwh(c.consumption_kwh, decimals),
+                        "generation_kwh": _format_export_kwh(m.total_generation_kwh, decimals),
                         "share_pct": f"{c.beta * 100:.{prec}f}%".replace(".", self.decimal_char),
-                        "self_consumed_kwh": round(c.self_consumed_kwh, 2),
-                        "surplus_kwh": round(c.surplus_kwh, 2),
-                        "grid_demand_kwh": round(c.grid_demand_kwh, 2),
+                        "self_consumed_kwh": _format_export_kwh(c.self_consumed_kwh, decimals),
+                        "surplus_kwh": _format_export_kwh(c.surplus_kwh, decimals),
+                        "grid_demand_kwh": _format_export_kwh(c.grid_demand_kwh, decimals),
                     }
                 )
 
@@ -547,6 +562,7 @@ class ReportExporter:
         opt_result: OptimizationResult,
         precision: int | None = None,
         timestamp: str | None = None,
+        decimals: int | None = None,
     ) -> Path:
         """Export fortnight (half-month) distribution shares and energy balance per CUPS as CSV."""
         from src.config import get_precision
@@ -594,12 +610,12 @@ class ReportExporter:
                         "fortnight": fortnight_val,
                         "cups": c.cups,
                         "use": use_val,
-                        "consumption_kwh": round(c.consumption_kwh, 2),
-                        "generation_kwh": round(f_res.total_generation_kwh, 2),
+                        "consumption_kwh": _format_export_kwh(c.consumption_kwh, decimals),
+                        "generation_kwh": _format_export_kwh(f_res.total_generation_kwh, decimals),
                         "share_pct": f"{c.beta * 100:.{prec}f}%".replace(".", self.decimal_char),
-                        "self_consumed_kwh": round(c.self_consumed_kwh, 2),
-                        "surplus_kwh": round(c.surplus_kwh, 2),
-                        "grid_demand_kwh": round(c.grid_demand_kwh, 2),
+                        "self_consumed_kwh": _format_export_kwh(c.self_consumed_kwh, decimals),
+                        "surplus_kwh": _format_export_kwh(c.surplus_kwh, decimals),
+                        "grid_demand_kwh": _format_export_kwh(c.grid_demand_kwh, decimals),
                     }
                 )
 
@@ -751,6 +767,7 @@ class ReportExporter:
         generation_df: pd.DataFrame | None = None,
         aligned_dataset: AlignedDataset | None = None,
         timestamp: str | None = None,
+        decimals: int | None = None,
     ) -> Path:
         """Export monthly solar PV generation totals across all available generation data as CSV."""
         ts = timestamp or self.timestamp
@@ -800,8 +817,10 @@ class ReportExporter:
                         int(row["max_day"]),
                         int(row["unique_hours"]),
                     )
-                    gen_kwh = round(float(row["sum_kwh"]), 2)
-                    daily_avg = round(gen_kwh / days_obs, 2) if days_obs > 0 else 0.0
+                    raw_gen_kwh = float(row["sum_kwh"])
+                    raw_daily_avg = raw_gen_kwh / days_obs if days_obs > 0 else 0.0
+                    gen_kwh = _format_export_kwh(raw_gen_kwh, decimals)
+                    daily_avg = _format_export_kwh(raw_daily_avg, decimals)
                     rows.append(
                         {
                             "year": yr,
@@ -832,8 +851,10 @@ class ReportExporter:
                     yr = fallback_year
                 m_int = parse_month_int(raw_m)
                 days_in_m = calendar.monthrange(yr, m_int)[1]
-                gen_kwh = round(float(m_res.total_generation_kwh), 2)
-                daily_avg = round(gen_kwh / days_in_m, 2) if days_in_m > 0 else 0.0
+                raw_gen_kwh = float(m_res.total_generation_kwh)
+                raw_daily_avg = raw_gen_kwh / days_in_m if days_in_m > 0 else 0.0
+                gen_kwh = _format_export_kwh(raw_gen_kwh, decimals)
+                daily_avg = _format_export_kwh(raw_daily_avg, decimals)
                 rows.append(
                     {
                         "year": yr,
@@ -867,6 +888,7 @@ class ReportExporter:
         generation_df: pd.DataFrame | None = None,
         aligned_dataset: AlignedDataset | None = None,
         timestamp: str | None = None,
+        decimals: int | None = None,
     ) -> Path:
         """Export fortnight (half-month) solar PV generation totals across available data as CSV."""
         ts = timestamp or self.timestamp
@@ -919,8 +941,10 @@ class ReportExporter:
                         int(row["max_day"]),
                         int(row["unique_hours"]),
                     )
-                    gen_kwh = round(float(row["sum_kwh"]), 2)
-                    daily_avg = round(gen_kwh / days_obs, 2) if days_obs > 0 else 0.0
+                    raw_gen_kwh = float(row["sum_kwh"])
+                    raw_daily_avg = raw_gen_kwh / days_obs if days_obs > 0 else 0.0
+                    gen_kwh = _format_export_kwh(raw_gen_kwh, decimals)
+                    daily_avg = _format_export_kwh(raw_daily_avg, decimals)
                     rows.append(
                         {
                             "year": yr,
@@ -964,8 +988,10 @@ class ReportExporter:
 
                 fn_int = 1 if fn_int <= 1 else 2
                 days_in_fn = 15 if fn_int == 1 else (calendar.monthrange(yr, m_int)[1] - 15)
-                gen_kwh = round(float(f_res.total_generation_kwh), 2)
-                daily_avg = round(gen_kwh / days_in_fn, 2) if days_in_fn > 0 else 0.0
+                raw_gen_kwh = float(f_res.total_generation_kwh)
+                raw_daily_avg = raw_gen_kwh / days_in_fn if days_in_fn > 0 else 0.0
+                gen_kwh = _format_export_kwh(raw_gen_kwh, decimals)
+                daily_avg = _format_export_kwh(raw_daily_avg, decimals)
                 rows.append(
                     {
                         "year": yr,

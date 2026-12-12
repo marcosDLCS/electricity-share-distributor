@@ -7,7 +7,6 @@ with dot-notation and legacy flat key access and guaranteed EN/ES parity.
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any
 
 from src.config import get_language
 
@@ -433,7 +432,7 @@ def get_month_name(month: int, lang: str | None = None, short: bool = False) -> 
     return mapping[norm_lang].get(month, f"M{month:02d}")
 
 
-def t(key: str, lang: str | None = None, **kwargs: Any) -> str:
+def t(key: str, lang: str | None = None, **kwargs: object) -> str:
     """Retrieve translated message for a given key, interpolating any keyword arguments.
 
     Args:

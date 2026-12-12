@@ -27,8 +27,6 @@ This document tracks prioritized, actionable improvement tasks for **Electricity
 
 | ID | Priority | Category | Strategic Pillar | Task |
 | :--- | :--- | :--- | :--- | :--- |
-| `SIM-1` | `P1` | `Simplicity` | Simplicity | Prune Legacy Curation Fallbacks & Eliminate Bare `Any` Types |
-| `SIM-2` | `P1` | `Simplicity` | Data Accuracy & Simplicity | Defer Display Rounding Strictly to Presentation & Remove Premature Truncation |
 | `ARCH-2` | `P2` | `Architecture` | Performance | Make Curation Datasets DataFrame-Backed & Vectorize Remaining Export Loops |
 | `COH-2` | `P2` | `Cohesion` | Simplicity | Modularize the 3,450-Line `story_report.py` Monolith into Focused Submodules |
 | `DOC-1` | `P2` | `Documentation` | Didactical Documentation | Upgrade Bilingual Guides (`GUIDE_EN.md` & `GUIDE_ES.md`) with Worked Neighbor Walkthroughs |
@@ -109,20 +107,7 @@ _No pending tasks._
 
 ## 🧹 Simplicity
 
-### `SIM-1` (`P1`) — Prune Legacy Curation Fallbacks & Eliminate Bare `Any` Types
-- **Goal:** Remove obsolete cache code paths and enforce strict Python 3.14+ typing across every module.
-- **Target Components:** `src/curation/curator.py` (manifest-less legacy CSV sniffing fallback in `ensure_curated`), `src/curation/models.py`, `src/presentation/export.py`, `src/presentation/story_report.py`, and `pyproject.toml`.
-- **Acceptance Criteria:**
-  1. Remove the manifest-less legacy cache fallback in `DataCurator.ensure_curated`, relying cleanly on versioned `.esd_manifest.json`.
-  2. Replace all remaining bare `Any` annotations in `src/` with concrete union or protocol types.
-  3. `ruff check .` and `pytest` pass cleanly with zero regressions.
-
-### `SIM-2` (`P1`) — Defer Display Rounding Strictly to Presentation & Remove Premature Truncation
-- **Goal:** Preserve full raw numerical precision throughout curation and optimization while removing ad-hoc mid-pipeline rounding helpers.
-- **Target Components:** `src/curation/curator.py` (`format_energy_value` and summary `round(..., 2)` calls), `src/curation/models.py`, `src/presentation/export.py`, and `tests/test_curation.py`.
-- **Acceptance Criteria:**
-  1. Store full unrounded float readings in canonical curation models and CSV/Excel exports unless explicit display formatting is requested at presentation time.
-  2. Eliminate premature rounding drift between raw source sums, curated totals, and optimization inputs, verified by precision-conservation unit tests.
+_No pending tasks._
 
 ---
 

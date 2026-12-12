@@ -64,7 +64,7 @@ graph LR
 
 ### El Resultado Curado (`.curated/esd.csv` y `.curated/esd.xlsx`)
 #### 1. Archivo Maestro CSV Estandarizado (`esd.csv`)
-Estructurado con delimitador `;`, coma `,` decimal y sin separador de miles agrupando cuatro bloques lógicos:
+Estructurado con delimitador `;`, coma `,` decimal y sin separador de miles agrupando cuatro bloques lógicos (conservando la precisión flotante completa sin redondear en los conjuntos canónicos y exportaciones CSV/Excel, relegando el redondeo visual a la presentación en terminal y HTML):
 1. **Coordenadas temporales:** `timestamp`, `year`, `month`, `day`, `hour`, `day_of_week`, `is_weekend`
 2. **Consumidor individual:** `cups_id`, `use`, `raw_consumption`, `consumption`, `reconciled`
 3. **Balance comunitario y solar:** `community_demand`, `generation`, `self_consumption`, `exported_energy`, `imported_energy`

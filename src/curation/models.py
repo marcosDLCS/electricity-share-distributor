@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Final
+from typing import TYPE_CHECKING, Final
 
 import numpy as np
 import pandas as pd
@@ -17,6 +17,9 @@ from src.domain.exceptions import (
 )
 from src.domain.models import SupplyPoint
 from src.ingestion.csv_utils import clean_numeric_series
+
+if TYPE_CHECKING:
+    from src.ingestion.schema import AlignedDataset
 
 _DAYS_OF_WEEK: Final[tuple[str, ...]] = (
     "Monday",
@@ -198,11 +201,11 @@ class GenerationRecord:
     """
 
     timestamp: str
-    generation: float | int | None
-    consumption: float | int | None = None
-    self_consumption: float | int | None = None
-    exported_energy: float | int | None = None
-    imported_energy: float | int | None = None
+    generation: float | None
+    consumption: float | None = None
+    self_consumption: float | None = None
+    exported_energy: float | None = None
+    imported_energy: float | None = None
 
 
 @dataclass
@@ -256,8 +259,6 @@ class GenerationDataset:
         source_files_count: int = 1,
     ) -> GenerationDataset:
         """Reconstruct a canonical GenerationDataset from an aggregated generation DataFrame."""
-        from src.curation.curator import format_energy_value
-
         if df.empty:
             return cls(
                 records=[],
@@ -341,55 +342,50 @@ class GenerationDataset:
             imp_series,
             strict=False,
         ):
-            g_formatted: float | int | None = None
+            g_raw: float | None = None
             if pd.notna(g_val):
-                g_float = float(g_val)
-                total_gen += g_float
-                g_formatted = format_energy_value(g_float)
+                g_raw = float(g_val)
+                total_gen += g_raw
 
-            c_formatted: float | int | None = None
+            c_raw: float | None = None
             if has_cons and pd.notna(c_val):
-                c_float = float(c_val)
-                total_cons += c_float
-                c_formatted = format_energy_value(c_float)
+                c_raw = float(c_val)
+                total_cons += c_raw
 
-            sc_formatted: float | int | None = None
+            sc_raw: float | None = None
             if pd.notna(sc_val):
-                sc_float = float(sc_val)
-                total_sc += sc_float
-                sc_formatted = format_energy_value(sc_float)
+                sc_raw = float(sc_val)
+                total_sc += sc_raw
 
-            exp_formatted: float | int | None = None
+            exp_raw: float | None = None
             if pd.notna(exp_val):
-                exp_float = float(exp_val)
-                total_exp += exp_float
-                exp_formatted = format_energy_value(exp_float)
+                exp_raw = float(exp_val)
+                total_exp += exp_raw
 
-            imp_formatted: float | int | None = None
+            imp_raw: float | None = None
             if pd.notna(imp_val):
-                imp_float = float(imp_val)
-                total_imp += imp_float
-                imp_formatted = format_energy_value(imp_float)
+                imp_raw = float(imp_val)
+                total_imp += imp_raw
 
             records.append(
                 GenerationRecord(
                     timestamp=str(ts),
-                    generation=g_formatted,
-                    consumption=c_formatted,
-                    self_consumption=sc_formatted,
-                    exported_energy=exp_formatted,
-                    imported_energy=imp_formatted,
+                    generation=g_raw,
+                    consumption=c_raw,
+                    self_consumption=sc_raw,
+                    exported_energy=exp_raw,
+                    imported_energy=imp_raw,
                 )
             )
 
         summary = GenerationSummary(
             total_hours=len(records),
             source_files_count=source_files_count,
-            total_generation_kwh=round(total_gen, 2),
-            total_consumption_kwh=round(total_cons, 2),
-            total_self_consumption_kwh=round(total_sc, 2),
-            total_exported_kwh=round(total_exp, 2),
-            total_imported_kwh=round(total_imp, 2),
+            total_generation_kwh=total_gen,
+            total_consumption_kwh=total_cons,
+            total_self_consumption_kwh=total_sc,
+            total_exported_kwh=total_exp,
+            total_imported_kwh=total_imp,
             start_time=records[0].timestamp if records else "",
             end_time=records[-1].timestamp if records else "",
             has_plant_consumption=has_cons,
@@ -411,7 +407,7 @@ class ConsumptionRecord:
     timestamp: str
     cups_id: str
     use: str = ""
-    consumption: float | int | None = None
+    consumption: float | None = None
 
 
 @dataclass
@@ -464,8 +460,6 @@ class ConsumptionDataset:
         cups_uses: dict[str, str] | None = None,
     ) -> ConsumptionDataset:
         """Reconstruct a canonical ConsumptionDataset from an aggregated consumption DataFrame."""
-        from src.curation.curator import format_energy_value
-
         if df.empty:
             return cls(
                 records=[],
@@ -522,7 +516,7 @@ class ConsumptionDataset:
                 timestamp=ts,
                 cups_id=cid,
                 use=use_val,
-                consumption=format_energy_value(c_val) if pd.notna(c_val) else None,
+                consumption=float(c_val) if pd.notna(c_val) else None,
             )
             for ts, cid, use_val, c_val in zip(
                 df_clean["timestamp"].tolist(),
@@ -542,10 +536,10 @@ class ConsumptionDataset:
             cups_count=len(cups_list),
             cups_list=cups_list,
             source_files_count=source_files_count,
-            total_consumption_kwh=round(total_cons, 2),
+            total_consumption_kwh=total_cons,
             start_time=str(unique_ts[0]) if unique_ts else "",
             end_time=str(unique_ts[-1]) if unique_ts else "",
-            cups_total_consumption={k: round(v, 2) for k, v in sorted(cups_totals.items())},
+            cups_total_consumption=dict(sorted(cups_totals.items())),
         )
         return cls(records=records, summary=summary)
 
@@ -568,13 +562,13 @@ class CuratedCupsReading:
 
     id: str
     use: str
-    consumption: float | int | None
-    raw_consumption: float | int | None = None
+    consumption: float | None
+    raw_consumption: float | None = None
     primary: bool = False
     reconciled: bool = False
-    self_consumption: float | int | None = 0
-    exported_energy: float | int | None = 0
-    imported_energy: float | int | None = 0
+    self_consumption: float | None = 0.0
+    exported_energy: float | None = 0.0
+    imported_energy: float | None = 0.0
 
 
 @dataclass
@@ -593,9 +587,9 @@ class CuratedHourRecord:
     """
 
     timestamp: str
-    generation: float | int | None
+    generation: float | None
     cups: list[CuratedCupsReading] = field(default_factory=list)
-    total_consumption: float | int | None = 0
+    total_consumption: float | None = 0.0
     temperature: float | None = None
     cloud_cover: int | float | None = None
     weather_code: int | None = None
@@ -643,14 +637,14 @@ class CuratedDataset:
         ts_col: list[str] = []
         cups_col: list[str] = []
         use_col: list[str] = []
-        raw_cons_col: list[float | int | None] = []
-        cons_col: list[float | int | None] = []
+        raw_cons_col: list[float | None] = []
+        cons_col: list[float | None] = []
         rec_col: list[bool] = []
-        comm_col: list[float | int | None] = []
-        gen_col: list[float | int | None] = []
-        sc_col: list[float | int | None] = []
-        exp_col: list[float | int | None] = []
-        imp_col: list[float | int | None] = []
+        comm_col: list[float | None] = []
+        gen_col: list[float | None] = []
+        sc_col: list[float | None] = []
+        exp_col: list[float | None] = []
+        imp_col: list[float | None] = []
         temp_col: list[float | None] = []
         cloud_col: list[int | float | None] = []
         wcode_col: list[int | None] = []
@@ -707,7 +701,7 @@ class CuratedDataset:
         _add_calendar_columns(df)
 
         df["cloud_cover"] = pd.to_numeric(df["cloud_cover"], errors="coerce").astype("Int64")
-        df["temperature"] = pd.to_numeric(df["temperature"], errors="coerce").round(1)
+        df["temperature"] = pd.to_numeric(df["temperature"], errors="coerce")
         df["weather_code"] = pd.to_numeric(df["weather_code"], errors="coerce").astype("Int64")
         df["is_day"] = pd.array(is_day_col, dtype="boolean")
 
@@ -717,7 +711,7 @@ class CuratedDataset:
         self,
         year: int | None = None,
         month: int | None = None,
-    ) -> Any:
+    ) -> AlignedDataset:
         """Convert in-memory curated dataset into AlignedDataset for calculation."""
         from src.curation.curator import dataframe_to_aligned_dataset
 

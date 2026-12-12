@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
 
 import openpyxl
 import pandas as pd
@@ -15,8 +14,8 @@ from src.cli import app
 from src.curation import (
     CurationError,
     DataCurator,
+    GenerationDataset,
     dataframe_to_aligned_dataset,
-    format_energy_value,
     read_curated_csv,
 )
 from src.ingestion.schema import AlignmentError
@@ -89,17 +88,6 @@ def create_mock_huawei_excel(
             )
 
     wb.save(file_path)
-
-
-def test_format_energy_value() -> None:
-    """Verify clean formatting: integer if exact whole number, float rounded to 3 decimals otherwise."""
-    assert format_energy_value(500.0) == 500
-    assert isinstance(format_energy_value(500.0), int)
-    assert format_energy_value(0.0) == 0
-    assert isinstance(format_energy_value(0.0), int)
-    assert format_energy_value(35.250) == 35.25
-    assert isinstance(format_energy_value(35.250), float)
-    assert format_energy_value(0.1524) == 0.152
 
 
 def test_cups_config_loading(tmp_path: Path) -> None:
@@ -758,16 +746,16 @@ def test_curation_auto_fetches_weather_when_missing(
         encoding="utf-8",
     )
 
-    download_calls: list[dict[str, Any]] = []
+    download_calls: list[dict[str, object]] = []
 
     def mock_download_year(
-        self: Any,
+        self: object,
         year: int,
         latitude: float,
         longitude: float,
         timezone: str = "auto",
         timeout_seconds: int = 30,
-    ) -> tuple[Path, pd.DataFrame, Any]:
+    ) -> tuple[Path, pd.DataFrame, None]:
         download_calls.append({"year": year, "latitude": latitude, "longitude": longitude})
         timestamps = [f"{year}-05-01 {h:02d}:00:00" for h in range(24)]
         df_mock = pd.DataFrame(
@@ -1797,7 +1785,7 @@ def test_ensure_curated_manifest_o1_hit_and_invalidation(
     assert manifest_data["has_excel"] is False
 
     # 2. Warm hit must finish in < 10ms without calling aggregate_generation or pd.read_csv
-    def fail_heavy(*args: Any, **kwargs: Any) -> Any:
+    def fail_heavy(*args: object, **kwargs: object) -> GenerationDataset:
         raise AssertionError("Manifest cache miss: heavy curation/CSV path was invoked")
 
     with monkeypatch.context() as mp:
@@ -1813,10 +1801,10 @@ def test_ensure_curated_manifest_o1_hit_and_invalidation(
     rebuilds = 0
     orig_agg_gen = curator.aggregate_generation
 
-    def counted_agg_gen(*args: Any, **kwargs: Any) -> Any:
+    def counted_agg_gen(year: int | None = None, month: int | None = None) -> GenerationDataset:
         nonlocal rebuilds
         rebuilds += 1
-        return orig_agg_gen(*args, **kwargs)
+        return orig_agg_gen(year=year, month=month)
 
     monkeypatch.setattr(curator, "aggregate_generation", counted_agg_gen)
 
@@ -1958,3 +1946,204 @@ def test_curation_conserves_raw_totals_without_fabricated_zeros(tmp_path: Path) 
     assert aligned.metadata.missing_hours_count == 1
     assert pd.isna(aligned.data.loc["2026-05-01 10:00:00", c2])
     assert pd.isna(aligned.data.loc["2026-05-01 10:00:00", "generation_kwh"])
+
+
+def test_ensure_curated_rebuilds_when_manifest_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify ensure_curated rebuilds and writes a fresh manifest when .esd_manifest.json is missing."""
+    from src.curation.curator import MANIFEST_FILENAME
+
+    cons_dir = tmp_path / "consumption"
+    gen_dir = tmp_path / "generation"
+    curated_dir = tmp_path / "curated"
+    weather_dir = tmp_path / "weather"
+    for d in (cons_dir, gen_dir, curated_dir, weather_dir):
+        d.mkdir()
+
+    pri_cups = "ES0021000000000001AA"
+    create_mock_datadis_csv(cons_dir / f"{pri_cups}.csv", pri_cups, solar_cons_val=2.0)
+    create_mock_huawei_excel(gen_dir / "gen.xlsx")
+
+    cups_file = tmp_path / "cups.json"
+    cups_file.write_text(
+        json.dumps([{"cups": pri_cups, "use": "Aerotermia", "primary": True}]),
+        encoding="utf-8",
+    )
+
+    curator = DataCurator(
+        consumption_dir=cons_dir,
+        generation_dir=gen_dir,
+        cups_config_path=cups_file,
+        curated_dir=curated_dir,
+        weather_dir=weather_dir,
+    )
+    out_csv = curator.ensure_curated(force=False, export_excel=False)
+    manifest_file = curated_dir / MANIFEST_FILENAME
+    assert out_csv.exists()
+    assert manifest_file.is_file()
+
+    # Delete manifest while keeping curated CSVs intact (legacy cache scenario)
+    manifest_file.unlink()
+    assert not manifest_file.exists()
+
+    rebuilds = 0
+    orig_agg_gen = curator.aggregate_generation
+
+    def counted_agg_gen(year: int | None = None, month: int | None = None) -> GenerationDataset:
+        nonlocal rebuilds
+        rebuilds += 1
+        return orig_agg_gen(year=year, month=month)
+
+    monkeypatch.setattr(curator, "aggregate_generation", counted_agg_gen)
+
+    rebuilt_csv = curator.ensure_curated(force=False, export_excel=False)
+    assert rebuilt_csv == out_csv
+    assert rebuilds == 1
+    assert manifest_file.is_file()
+
+
+def test_curation_preserves_full_precision_without_premature_rounding(tmp_path: Path) -> None:
+    """Verify full raw float precision is conserved through curation, CSV/Excel exports, and optimization."""
+    from src.optimization.engine import DistributionOptimizer
+
+    cons_dir = tmp_path / "consumption"
+    gen_dir = tmp_path / "generation"
+    curated_dir = tmp_path / "curated"
+    weather_dir = tmp_path / "weather"
+    for d in (cons_dir, gen_dir, curated_dir, weather_dir):
+        d.mkdir()
+
+    c1 = "ES0021000000000001AA"
+    c2 = "ES0021000000000002BB"
+    hours_index = pd.date_range("2026-05-01 00:00:00", periods=100, freq="h")
+
+    c1_val = 0.123456
+    c2_val = 0.234567
+    gen_val = 0.345678
+    temp_val = 18.54
+
+    c1_lines = ["cups;fecha;hora;consumo_kWh;metodoObtencion"]
+    c2_lines = ["cups;fecha;hora;consumo_kWh;metodoObtencion"]
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Informe de plantas_MOCK_PLANT", "", ""])
+    ws.append(["Período estadístico", "Rendimiento FV (kWh)", "Consumo (kWh)"])
+    weather_lines = ["timestamp,temperature,cloud_cover,weather_code,is_day"]
+
+    for dt in hours_index:
+        # DATADIS hour is 01:00..24:00 (interval-end) matching interval-start dt
+        dd_date = dt.strftime("%Y/%m/%d")
+        dd_hour = f"{dt.hour + 1:02d}:00"
+        c1_lines.append(f'"{c1}";"{dd_date}";"{dd_hour}";"{str(c1_val).replace(".", ",")}";Real')
+        c2_lines.append(f'"{c2}";"{dd_date}";"{dd_hour}";"{str(c2_val).replace(".", ",")}";Real')
+        ts_str = dt.strftime("%Y-%m-%d %H:%M:%S")
+        ws.append([ts_str, gen_val, 0.0])
+        weather_lines.append(f"{ts_str},{temp_val},12,1,1")
+
+    (cons_dir / f"{c1}.csv").write_text("\n".join(c1_lines), encoding="utf-8")
+    (cons_dir / f"{c2}.csv").write_text("\n".join(c2_lines), encoding="utf-8")
+    wb.save(gen_dir / "gen.xlsx")
+    (weather_dir / "2026_40.4168_-3.7038_weather.csv").write_text(
+        "\n".join(weather_lines), encoding="utf-8"
+    )
+
+    cups_file = tmp_path / "cups.json"
+    cups_file.write_text(
+        json.dumps(
+            [
+                {
+                    "cups": c1,
+                    "use": "Aerotermia",
+                    "primary": False,
+                    "lat": 40.4168,
+                    "long": -3.7038,
+                },
+                {"cups": c2, "use": "Garaje", "primary": False, "lat": 40.4168, "long": -3.7038},
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    curator = DataCurator(
+        consumption_dir=cons_dir,
+        generation_dir=gen_dir,
+        cups_config_path=cups_file,
+        curated_dir=curated_dir,
+        weather_dir=weather_dir,
+    )
+    cups_cfg = curator.load_cups_config()
+    gen_ds = curator.aggregate_generation()
+    cons_ds = curator.aggregate_consumption(cups_configs=cups_cfg)
+
+    expected_gen_sum = 100 * gen_val  # 34.5678
+    expected_c1_sum = 100 * c1_val  # 12.3456
+    expected_c2_sum = 100 * c2_val  # 23.4567
+    expected_cons_sum = expected_c1_sum + expected_c2_sum  # 35.8023
+
+    assert gen_ds.records[0].generation == pytest.approx(gen_val, abs=1e-12)
+    assert gen_ds.summary.total_generation_kwh == pytest.approx(expected_gen_sum, abs=1e-12)
+    assert cons_ds.records[0].consumption == pytest.approx(c1_val, abs=1e-12)
+    assert cons_ds.summary.total_consumption_kwh == pytest.approx(expected_cons_sum, abs=1e-12)
+    assert cons_ds.summary.cups_total_consumption[c1] == pytest.approx(expected_c1_sum, abs=1e-12)
+    assert cons_ds.summary.cups_total_consumption[c2] == pytest.approx(expected_c2_sum, abs=1e-12)
+
+    curated_ds = curator.curate(generation_dataset=gen_ds, consumption_dataset=cons_ds)
+    assert curated_ds.records[0].generation == pytest.approx(gen_val, abs=1e-12)
+    assert curated_ds.records[0].temperature == pytest.approx(temp_val, abs=1e-12)
+    assert curated_ds.summary.total_generation_kwh == pytest.approx(expected_gen_sum, abs=1e-12)
+    assert curated_ds.summary.total_consumption_kwh == pytest.approx(expected_cons_sum, abs=1e-12)
+
+    esd_csv = curator.ensure_curated(force=True, export_excel=True)
+    df_esd = read_curated_csv(esd_csv, dtype={"cups_id": str, "timestamp": str})
+    assert df_esd.loc[df_esd["cups_id"] == c1, "consumption"].sum() == pytest.approx(
+        expected_c1_sum, abs=1e-12
+    )
+    assert df_esd.loc[df_esd["cups_id"] == c2, "consumption"].sum() == pytest.approx(
+        expected_c2_sum, abs=1e-12
+    )
+    assert df_esd.drop_duplicates("timestamp")["generation"].sum() == pytest.approx(
+        expected_gen_sum, abs=1e-12
+    )
+    assert float(df_esd["temperature"].iloc[0]) == pytest.approx(temp_val, abs=1e-12)
+
+    df_gen = read_curated_csv(curated_dir / "generation.csv", dtype={"timestamp": str})
+    assert df_gen["generation"].sum() == pytest.approx(expected_gen_sum, abs=1e-12)
+
+    df_cons = read_curated_csv(
+        curated_dir / "consumption.csv", dtype={"cups_id": str, "timestamp": str}
+    )
+    assert df_cons["consumption"].sum() == pytest.approx(expected_cons_sum, abs=1e-12)
+
+    wb_esd = openpyxl.load_workbook(curated_dir / "esd.xlsx")
+    ws_esd = wb_esd.active
+    assert ws_esd is not None
+    headers = [cell.value for cell in ws_esd[1]]
+    assert ws_esd.cell(row=2, column=headers.index("consumption") + 1).value == pytest.approx(
+        c1_val, abs=1e-12
+    )
+    assert ws_esd.cell(row=2, column=headers.index("generation") + 1).value == pytest.approx(
+        gen_val, abs=1e-12
+    )
+    assert ws_esd.cell(row=2, column=headers.index("temperature") + 1).value == pytest.approx(
+        temp_val, abs=1e-12
+    )
+
+    aligned = DataCurator.load_aligned_dataset(esd_csv, cups_config_path=cups_file)
+    assert aligned.data[c1].sum() == pytest.approx(expected_c1_sum, abs=1e-12)
+    assert aligned.data[c2].sum() == pytest.approx(expected_c2_sum, abs=1e-12)
+    assert aligned.data["generation_kwh"].sum() == pytest.approx(expected_gen_sum, abs=1e-12)
+
+    opt_res = DistributionOptimizer.optimize_dataset(aligned)
+    assert opt_res.total_summary.total_generation_kwh == pytest.approx(expected_gen_sum, abs=1e-12)
+    assert opt_res.total_summary.total_consumption_kwh == pytest.approx(
+        expected_cons_sum, abs=1e-12
+    )
+    assert opt_res.hourly_result is not None
+    ts_df = opt_res.hourly_result.time_series_df
+    assert ts_df.loc[ts_df["cups"] == c1, "consumption_kwh"].sum() == pytest.approx(
+        expected_c1_sum, abs=1e-12
+    )
+    assert ts_df.drop_duplicates("timestamp")["generation_kwh"].sum() == pytest.approx(
+        expected_gen_sum, abs=1e-12
+    )

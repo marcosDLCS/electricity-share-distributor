@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -440,7 +439,7 @@ def test_prevision_reads_primary_cups_directly_without_disk_read(
     opt_result.primary_cups = "ES0021000000000002BB"
     opt_result.cups_uses = {"ES0021000000000002BB": "Custom Primary"}
 
-    def fail_load_cups_config(*args: Any, **kwargs: Any) -> Any:
+    def fail_load_cups_config(*args: object, **kwargs: object) -> object:
         raise AssertionError(
             "DataCurator.load_cups_config should not be called when primary_cups is present"
         )
@@ -467,7 +466,7 @@ def test_prevision_no_disk_read_or_keyword_heuristic_when_primary_none(
         "ES0021000000000002BB": "Aerotermia Principal",
     }
 
-    def fail_load_cups_config(*args: Any, **kwargs: Any) -> Any:
+    def fail_load_cups_config(*args: object, **kwargs: object) -> object:
         raise AssertionError("DataCurator.load_cups_config must not be called by html_report")
 
     monkeypatch.setattr(DataCurator, "load_cups_config", fail_load_cups_config)

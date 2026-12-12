@@ -1345,3 +1345,131 @@ def test_export_fortnight_generation_csv_fallbacks_and_empty(tmp_path: Path) -> 
         "hours_observed",
         "complete_fortnight",
     ]
+
+
+def test_export_preserves_full_precision_by_default_and_rounds_on_request(tmp_path: Path) -> None:
+    """Verify CSV exporters preserve unrounded kWh floats by default and round only when decimals is passed."""
+    c1 = "ES0021000000000001AA"
+    # Choose values with >2 decimals where rounding each term breaks exact conservation
+    cons_kwh = 10.1234
+    gen_kwh = 15.6789
+    sc_kwh = 8.4567
+    surplus_kwh = gen_kwh - sc_kwh
+    grid_kwh = cons_kwh - sc_kwh
+    sc_rate = (sc_kwh / gen_kwh) * 100.0
+    cov_rate = (sc_kwh / cons_kwh) * 100.0
+
+    m_metrics = CupsMonthlyMetrics(
+        cups=c1,
+        use="Aerotermia",
+        month="05",
+        beta=1.0,
+        consumption_kwh=cons_kwh,
+        generation_allocated_kwh=gen_kwh,
+        self_consumed_kwh=sc_kwh,
+        surplus_kwh=surplus_kwh,
+        grid_demand_kwh=grid_kwh,
+        self_consumption_rate=sc_rate,
+        solar_coverage_rate=cov_rate,
+    )
+    comm_m = CommunityMonthlyMetrics(
+        month="05",
+        strategy=OptimizationStrategy.OPTIMAL,
+        total_consumption_kwh=cons_kwh,
+        total_generation_kwh=gen_kwh,
+        total_self_consumed_kwh=sc_kwh,
+        total_surplus_kwh=surplus_kwh,
+        total_grid_demand_kwh=grid_kwh,
+        self_consumption_rate=sc_rate,
+        solar_coverage_rate=cov_rate,
+        beta_sum=1.0,
+        cups_metrics=[m_metrics],
+        has_data=True,
+    )
+    fn_metrics = CupsMonthlyMetrics(
+        cups=c1,
+        use="Aerotermia",
+        month="05-1",
+        beta=1.0,
+        consumption_kwh=cons_kwh,
+        generation_allocated_kwh=gen_kwh,
+        self_consumed_kwh=sc_kwh,
+        surplus_kwh=surplus_kwh,
+        grid_demand_kwh=grid_kwh,
+        self_consumption_rate=sc_rate,
+        solar_coverage_rate=cov_rate,
+    )
+    comm_fn = CommunityMonthlyMetrics(
+        month="05-1",
+        strategy=OptimizationStrategy.OPTIMAL,
+        total_consumption_kwh=cons_kwh,
+        total_generation_kwh=gen_kwh,
+        total_self_consumed_kwh=sc_kwh,
+        total_surplus_kwh=surplus_kwh,
+        total_grid_demand_kwh=grid_kwh,
+        self_consumption_rate=sc_rate,
+        solar_coverage_rate=cov_rate,
+        beta_sum=1.0,
+        cups_metrics=[fn_metrics],
+        has_data=True,
+    )
+    opt_res = OptimizationResult(
+        strategy=OptimizationStrategy.OPTIMAL,
+        monthly_results=[comm_m],
+        total_summary=comm_m,
+        baselines={},
+        fortnight_results=[comm_fn],
+        cups_uses={c1: "Aerotermia"},
+    )
+
+    gen_dates = pd.date_range("2026-05-01 00:00:00", periods=48, freq="h")  # 2 days
+    per_hour_gen = 0.123456
+    gen_df = pd.DataFrame(
+        {
+            "timestamp": gen_dates.strftime("%Y-%m-%d %H:%M:%S"),
+            "generation": [per_hour_gen] * len(gen_dates),
+        }
+    )
+    expected_gen_sum = 48 * per_hour_gen
+    expected_daily_avg = expected_gen_sum / 2.0
+
+    exporter = ReportExporter(output_dir=tmp_path, timestamp="20260531_prec")
+
+    # Default (decimals=None): full precision and exact conservation
+    m_csv = exporter.export_monthly_shares_csv(opt_res)
+    df_m = pd.read_csv(m_csv, sep=";", decimal=",")
+    assert df_m.iloc[0]["consumption_kwh"] == pytest.approx(cons_kwh, abs=1e-12)
+    assert df_m.iloc[0]["generation_kwh"] == pytest.approx(gen_kwh, abs=1e-12)
+    assert df_m.iloc[0]["self_consumed_kwh"] + df_m.iloc[0]["grid_demand_kwh"] == pytest.approx(
+        cons_kwh, abs=1e-12
+    )
+
+    fn_csv = exporter.export_fortnight_shares_csv(opt_res)
+    df_fn = pd.read_csv(fn_csv, sep=";", decimal=",")
+    assert df_fn.iloc[0]["consumption_kwh"] == pytest.approx(cons_kwh, abs=1e-12)
+    assert df_fn.iloc[0]["self_consumed_kwh"] + df_fn.iloc[0]["grid_demand_kwh"] == pytest.approx(
+        cons_kwh, abs=1e-12
+    )
+
+    mg_csv = exporter.export_monthly_generation_csv(generation_df=gen_df)
+    df_mg = pd.read_csv(mg_csv, sep=";", decimal=",")
+    assert df_mg.iloc[0]["generation_kwh"] == pytest.approx(expected_gen_sum, abs=1e-12)
+    assert df_mg.iloc[0]["daily_avg_kwh"] == pytest.approx(expected_daily_avg, abs=1e-12)
+
+    fg_csv = exporter.export_fortnight_generation_csv(generation_df=gen_df)
+    df_fg = pd.read_csv(fg_csv, sep=";", decimal=",")
+    assert df_fg.iloc[0]["generation_kwh"] == pytest.approx(expected_gen_sum, abs=1e-12)
+    assert df_fg.iloc[0]["daily_avg_kwh"] == pytest.approx(expected_daily_avg, abs=1e-12)
+
+    # Explicit decimals=2: rounded output when requested
+    m_csv_r = exporter.export_monthly_shares_csv(opt_res, timestamp="20260531_r2", decimals=2)
+    df_mr = pd.read_csv(m_csv_r, sep=";", decimal=",")
+    assert df_mr.iloc[0]["consumption_kwh"] == round(cons_kwh, 2)
+    assert df_mr.iloc[0]["generation_kwh"] == round(gen_kwh, 2)
+
+    mg_csv_r = exporter.export_monthly_generation_csv(
+        generation_df=gen_df, timestamp="20260531_r2", decimals=2
+    )
+    df_mgr = pd.read_csv(mg_csv_r, sep=";", decimal=",")
+    assert df_mgr.iloc[0]["generation_kwh"] == round(expected_gen_sum, 2)
+    assert df_mgr.iloc[0]["daily_avg_kwh"] == round(expected_daily_avg, 2)

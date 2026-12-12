@@ -52,7 +52,7 @@ from src.ingestion.weather import (
 )
 
 MANIFEST_FILENAME: Final[str] = ".esd_manifest.json"
-CURATED_SCHEMA_VERSION: Final[int] = 3
+CURATED_SCHEMA_VERSION: Final[int] = 4
 
 
 def _parse_nullable_bool_value(val: object) -> bool | None:
@@ -271,21 +271,6 @@ def dataframe_to_aligned_dataset(
         cups_uses=cups_uses,
         primary_cups=resolved_primary,
     )
-
-
-def format_energy_value(val: float) -> float | int:
-    """Format energy values into clean integer if exact whole number, else rounded float.
-
-    Args:
-        val: Energy reading in kWh.
-
-    Returns:
-        Exact integer if val is a whole number (e.g. 500), otherwise float rounded to 3 decimals.
-    """
-    rounded = round(float(val), 3)
-    if rounded == int(rounded):
-        return int(rounded)
-    return rounded
 
 
 class DataCurator:
@@ -725,7 +710,7 @@ class DataCurator:
                 ):
                     if pd.isna(ts_fmt):
                         continue
-                    temp_val = round(float(temp), 1) if pd.notna(temp) else None
+                    temp_val = float(temp) if pd.notna(temp) else None
                     cloud_val = round(float(cloud)) if pd.notna(cloud) else None
                     code_val = (
                         round(float(wcode)) if wcode is not None and pd.notna(wcode) else None
@@ -882,8 +867,8 @@ class DataCurator:
         gen_rows = gen_arr.tolist()
         hour_sum_rows = hour_cons_sums.tolist()
 
-        def _opt_energy(val: float) -> float | int | None:
-            return None if math.isnan(val) else format_energy_value(val)
+        def _opt_energy(val: float) -> float | None:
+            return None if math.isnan(val) else float(val)
 
         records: list[CuratedHourRecord] = []
         for idx, ts_str in enumerate(timestamps):
@@ -923,15 +908,15 @@ class DataCurator:
         summary = CuratedSummary(
             total_hours=len(records),
             reconciled_hours_count=reconciled_hours_count,
-            recovered_kwh=round(recovered_kwh, 2),
-            total_generation_kwh=round(total_gen_kwh, 2),
-            total_consumption_kwh=round(total_cons_kwh, 2),
+            recovered_kwh=recovered_kwh,
+            total_generation_kwh=total_gen_kwh,
+            total_consumption_kwh=total_cons_kwh,
             start_time=records[0].timestamp if records else "",
             end_time=records[-1].timestamp if records else "",
             cups_count=len(aligned.cups_list),
             primary_cups=primary_cups,
             cups_reconciled_hours=cups_reconciled_counts,
-            cups_total_consumption={c: round(v, 2) for c, v in cups_total_cons.items()},
+            cups_total_consumption=dict(cups_total_cons),
         )
 
         return CuratedDataset(
@@ -1169,69 +1154,6 @@ class DataCurator:
                     export_excel=export_excel,
                 ):
                     return csv_path
-            except Exception:
-                pass
-        elif outputs_present:
-            try:
-                with csv_path.open("r", encoding="utf-8") as fh:
-                    first_line = fh.readline().rstrip("\r\n")
-                sep = (
-                    delimiter
-                    if delimiter in first_line
-                    else sniff_csv_delimiter(csv_path, encoding="utf-8", default=",")
-                )
-                cols = [c.strip() for c in first_line.split(sep)]
-                if (
-                    "community_demand" in cols
-                    and "year" in cols
-                    and "temperature" in cols
-                    and "cloud_cover" in cols
-                    and "weather_code" in cols
-                    and "is_day" in cols
-                    and "self_consumption" in cols
-                    and "hourly_self_consumption" not in cols
-                    and "exported_energy" in cols
-                    and "imported_energy" in cols
-                    and "primary" not in cols
-                    and "raw_consumption" in cols
-                    and "reconciled" in cols
-                ):
-                    df_existing = pd.read_csv(
-                        csv_path,
-                        sep=sep,
-                        usecols=["cups_id", "year", "temperature"],
-                        dtype={"cups_id": str, "year": int, "temperature": str},
-                    )
-                    cups_match = True
-                    if cups_configs:
-                        existing_cups = set(df_existing["cups_id"].astype(str).str.strip().unique())
-                        cups_match = existing_cups == set(cups_configs.keys())
-
-                    weather_ok = True
-                    default_coords = self.get_default_location(cups_configs)
-                    if default_coords is not None and not df_existing.empty:
-                        years_in_csv = sorted(df_existing["year"].dropna().unique().tolist())
-                        w_loader = WeatherLoader(self.weather_dir)
-                        for yr in years_in_csv:
-                            try:
-                                w_loader.load_year(
-                                    year=int(yr),
-                                    latitude=default_coords[0],
-                                    longitude=default_coords[1],
-                                )
-                            except Exception:
-                                weather_ok = False
-                                break
-                        if weather_ok:
-                            temp_clean = df_existing["temperature"].dropna().astype(str).str.strip()
-                            temp_clean = temp_clean[
-                                (temp_clean != "") & (temp_clean.str.lower() != "nan")
-                            ]
-                            if temp_clean.empty:
-                                weather_ok = False
-
-                    if cups_match and weather_ok:
-                        return csv_path
             except Exception:
                 pass
 

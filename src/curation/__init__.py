@@ -3,7 +3,6 @@
 from src.curation.curator import (
     DataCurator,
     dataframe_to_aligned_dataset,
-    format_energy_value,
     read_curated_csv,
 )
 from src.curation.models import (
@@ -46,6 +45,5 @@ __all__ = [
     "SupplyPoint",
     "dataframe_to_aligned_dataset",
     "extract_temporal_features",
-    "format_energy_value",
     "read_curated_csv",
 ]

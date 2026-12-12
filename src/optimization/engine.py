@@ -915,7 +915,7 @@ class DistributionOptimizer:
         est_flat = est_grid[hours].flatten()  # shape (t_steps * n_cups,)
         est_shares = np.where(est_flat == "—", actual_shares, est_flat)
 
-        c_sorted = np.round(c_arr[:, sort_perm], 4).flatten()
+        c_sorted = c_arr[:, sort_perm].flatten()
 
         # Build long-format hourly time series via vectorized arrays (already sorted by (use, cups) per hour)
         ts_df = pd.DataFrame(
@@ -925,7 +925,7 @@ class DistributionOptimizer:
                 "cups": np.tile(cups_sorted, t_steps),
                 "use": np.tile(uses_sorted, t_steps),
                 "consumption_kwh": c_sorted,
-                "generation_kwh": np.repeat(np.round(g_arr, 4), n_cups),
+                "generation_kwh": np.repeat(g_arr, n_cups),
                 "share_pct": actual_shares,
                 "estimated_share_pct": est_shares,
                 "solar_efficiency": pd.array(np.repeat(efficiencies, n_cups), dtype="Int64"),

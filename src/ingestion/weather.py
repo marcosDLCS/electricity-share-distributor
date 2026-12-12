@@ -7,10 +7,11 @@ import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 import pandas as pd
 
@@ -33,7 +34,7 @@ def format_weather_filename(year: int, latitude: float, longitude: float) -> str
     return f"{year}_{lat_str}_{lon_str}_weather.csv"
 
 
-def parse_coordinate_pair(item: dict[str, Any]) -> tuple[float, float] | None:
+def parse_coordinate_pair(item: Mapping[str, object]) -> tuple[float, float] | None:
     """Extract and validate a (latitude, longitude) pair from a dictionary.
 
     Supports alternate keys for latitude ('lat', 'latitude', 'latitud') and
@@ -48,7 +49,12 @@ def parse_coordinate_pair(item: dict[str, Any]) -> tuple[float, float] | None:
         or item.get("longitude")
         or item.get("longitud")
     )
-    if raw_lat is None or raw_lon is None:
+    if (
+        not isinstance(raw_lat, (int, float, str))
+        or isinstance(raw_lat, bool)
+        or not isinstance(raw_lon, (int, float, str))
+        or isinstance(raw_lon, bool)
+    ):
         return None
     try:
         lat_val = float(raw_lat)
@@ -63,7 +69,7 @@ def parse_coordinate_pair(item: dict[str, Any]) -> tuple[float, float] | None:
 
 
 def extract_coordinates_from_cups_data(
-    data: list[Any] | dict[str, Any],
+    data: list[object] | dict[str, object],
     precision: int = 4,
 ) -> list[tuple[float, float]]:
     """Extract and deduplicate geographical coordinates (lat, lon) from CUPS configuration.
@@ -75,13 +81,14 @@ def extract_coordinates_from_cups_data(
     Returns:
         List of unique (latitude, longitude) tuples.
     """
-    items: list[Any] = []
+    items: list[object] = []
     if isinstance(data, list):
         items = data
     elif isinstance(data, dict):
         for key in ("cups", "items", "data", "points"):
-            if isinstance(data.get(key), list):
-                items = data[key]
+            val = data.get(key)
+            if isinstance(val, list):
+                items = val
                 break
         if not items:
             items = [data]

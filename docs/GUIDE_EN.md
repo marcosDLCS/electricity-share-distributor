@@ -64,7 +64,7 @@ graph LR
 
 ### The Curated Result (`.curated/esd.csv` and `.curated/esd.xlsx`)
 #### 1. Standardized Master CSV (`esd.csv`)
-Formatted using `;` delimiters and `,` decimals without thousands separators across four logical column groups:
+Formatted using `;` delimiters and `,` decimals without thousands separators across four logical column groups (preserving full unrounded raw floating-point precision in canonical datasets and CSV/Excel exports, with display rounding deferred to terminal and HTML presentation):
 1. **Temporal coordinates:** `timestamp`, `year`, `month`, `day`, `hour`, `day_of_week`, `is_weekend`
 2. **Individual consumer:** `cups_id`, `use`, `raw_consumption`, `consumption`, `reconciled`
 3. **Community & solar balance:** `community_demand`, `generation`, `self_consumption`, `exported_energy`, `imported_energy`

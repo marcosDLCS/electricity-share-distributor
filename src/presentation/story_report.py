@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from html import escape
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from src.config import get_language, get_precision
 from src.presentation.console import format_kwh
 from src.presentation.story_data import (
+    SeasonalSpotlightSide,
     StoryReportContext,
     build_story_context,
     calculate_hourly_prevision,
@@ -23,13 +24,15 @@ if TYPE_CHECKING:
     from src.ingestion.schema import AlignedDataset, IngestionSummary
     from src.optimization.models import OptimizationResult
 
+type StoryI18nMap = dict[str, str | dict[str, str]]
+
 
 def _safe_json_for_script(payload: object) -> str:
     """Serialize data to JSON safe for embedding directly inside HTML <script> tags."""
     return json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
 
 
-def build_story_i18n(version: str = "dev") -> dict[str, dict[str, Any]]:
+def build_story_i18n(version: str = "dev") -> dict[str, StoryI18nMap]:
     """Build complete bilingual (ES/EN) dictionary with strict key parity."""
     return {
         "es": {
@@ -711,7 +714,7 @@ def _render_monthly_balance_svg(
 
 def _render_active_cups_table(
     ctx: StoryReportContext,
-    ui: dict[str, Any],
+    ui: StoryI18nMap,
 ) -> str:
     """Render Chapter 1 active CUPS table (4 columns) with interactive service jump buttons."""
     rows: list[str] = []
@@ -726,8 +729,8 @@ def _render_active_cups_table(
         )
         primary_badge = (
             f" <span class='primary-sun' data-i18n-title='ch1_primary_tip' "
-            f"data-i18n-aria='ch1_primary_tip' title='{escape(ui['ch1_primary_tip'])}' "
-            f"aria-label='{escape(ui['ch1_primary_tip'])}'>☀️</span>"
+            f"data-i18n-aria='ch1_primary_tip' title='{escape(str(ui['ch1_primary_tip']))}' "
+            f"aria-label='{escape(str(ui['ch1_primary_tip']))}'>☀️</span>"
             if item.primary
             else ""
         )
@@ -738,7 +741,7 @@ def _render_active_cups_table(
             f"<td class='num muted'>{idx}</td>"
             f"<td><button type='button' class='cups-jump-btn' data-cups='{escape(item.cups, quote=True)}' "
             f"onclick=\"jumpToCupsConsumption(this.getAttribute('data-cups'))\" "
-            f"data-i18n-title='ch1_jump_tip' title='{escape(ui['ch1_jump_tip'])}'>"
+            f"data-i18n-title='ch1_jump_tip' title='{escape(str(ui['ch1_jump_tip']))}'>"
             f"<span class='color-dot' style='background:{item.color};'></span>"
             f"<strong>{service_name}</strong><span class='jump-arrow' aria-hidden='true'> ↗</span>"
             f"</button>{primary_badge}</td>"
@@ -777,18 +780,23 @@ def _render_active_cups_table(
 
 def _render_seasonal_spotlight(
     ctx: StoryReportContext,
-    ui: dict[str, Any],
+    ui: StoryI18nMap,
 ) -> str:
     """Render Winter vs. Summer seasonal spotlight comparison cards."""
     sp = ctx.seasonal_spotlight
     if sp.winter is None and sp.summer is None:
         return ""
 
-    def _render_side(side: Any) -> str:
+    def _render_side(side: SeasonalSpotlightSide) -> str:
         is_w = side.season == "winter"
         icon = "❄️" if is_w else "☀️"
         title_key = "spotlight_winter" if is_w else "spotlight_summer"
-        m_name = ui["months_full"].get(side.month_code, side.month_code)
+        months_full = ui["months_full"]
+        m_name = (
+            months_full.get(side.month_code, side.month_code)
+            if isinstance(months_full, dict)
+            else side.month_code
+        )
         bars: list[str] = []
         for cups, use_val, pct, color in side.shares[:6]:
             lbl = escape(use_val or cups)
@@ -825,7 +833,7 @@ def _render_seasonal_spotlight(
     takeaway_html = ""
     if sp.winter is not None and sp.summer is not None and sp.top_mover_cups:
         mover_label = escape(sp.top_mover_use or sp.top_mover_cups)
-        txt = ui["spotlight_mover_tpl"].format(
+        txt = str(ui["spotlight_mover_tpl"]).format(
             use=mover_label,
             w=f"{sp.top_mover_winter_pct:.1f}",
             s=f"{sp.top_mover_summer_pct:.1f}",
