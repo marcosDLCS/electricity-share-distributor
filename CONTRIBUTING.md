@@ -13,7 +13,7 @@
   ```bash
   python -m src.version bump
   ```
-- **Project Backlog:** Check [`BACKLOG.md`](BACKLOG.md) for prioritized improvement tasks across `Features`, `Architecture`, `Cohesion`, `Security`, `Documentation`, `Simplicity`, and `Design`. Completed tasks must be removed from the backlog upon resolution.
+- **Project Backlog:** Check [`BACKLOG.md`](BACKLOG.md) for prioritized improvement tasks across `Data Accuracy`, `Simplicity`, `Performance`, `Didactical Documentation`, `Design`, `Accessibility`, and `Disruptive Features` (in strict priority order). Completed tasks must be removed from the backlog upon resolution.
 
 ## 🔒 Data Privacy & Security (GDPR / LOPDGDD)
 
