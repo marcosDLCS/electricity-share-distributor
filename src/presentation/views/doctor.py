@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from rich import box
 from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
@@ -12,7 +11,13 @@ from rich.text import Text
 
 from src.config import get_language
 from src.i18n import t
-from src.presentation.console import console, format_cups_label
+from src.presentation.console import (
+    console,
+    format_cups_label,
+    get_box_style,
+    is_plain_mode,
+    plain_sanitize,
+)
 
 if TYPE_CHECKING:
     from src.ingestion.doctor import DoctorReport, GapInterval
@@ -20,11 +25,15 @@ if TYPE_CHECKING:
 
 def _status_badge(status: str) -> str:
     """Return compact Rich status badge for diagnostic series rows."""
+    plain = is_plain_mode()
     if status == "ok":
-        return "[status.ok]✓ OK[/status.ok]"
+        txt = "[OK]" if plain else "✓ OK"
+        return f"[status.ok]{txt}[/status.ok]"
     if status == "warning":
-        return "[status.warn]⚠ WARN[/status.warn]"
-    return "[status.fail]✗ FAIL[/status.fail]"
+        txt = "[WARN]" if plain else "⚠ WARN"
+        return f"[status.warn]{txt}[/status.warn]"
+    txt = "[ERR]" if plain else "✗ ERR"
+    return f"[status.fail]{txt}[/status.fail]"
 
 
 def render_doctor_report(
@@ -34,13 +43,13 @@ def render_doctor_report(
 ) -> None:
     """Render comprehensive diagnostic health report for the doctor command."""
     if report.overall_status == "ok":
-        badge = f"[success]{t('doc_status_ok', lang=lang)}[/success]"
+        badge = f"[success]{plain_sanitize(t('doc_status_ok', lang=lang))}[/success]"
         border_col = "panel.border.success"
     elif report.overall_status == "warning":
-        badge = f"[solar]{t('doc_status_warning', lang=lang)}[/solar]"
+        badge = f"[solar]{plain_sanitize(t('doc_status_warning', lang=lang))}[/solar]"
         border_col = "panel.border.warning"
     else:
-        badge = f"[danger]{t('doc_status_error', lang=lang)}[/danger]"
+        badge = f"[danger]{plain_sanitize(t('doc_status_error', lang=lang))}[/danger]"
         border_col = "panel.border.danger"
 
     ov = report.overlap
@@ -62,7 +71,9 @@ def render_doctor_report(
     )
     banner_grid.add_row(
         t("doc_lbl_overlap_range", lang=lang),
-        f"{ov.common_start[:10] if ov.common_start else '—'} ➔ {ov.common_end[:10] if ov.common_end else '—'}",
+        f"{ov.common_start[:10] if ov.common_start else '-'} "
+        f"{'->' if is_plain_mode() else '➔'} "
+        f"{ov.common_end[:10] if ov.common_end else '-'}",
         t("doc_lbl_ready_calc", lang=lang),
         ready_yes if report.can_calculate else ready_no,
     )
@@ -71,18 +82,19 @@ def render_doctor_report(
     console.print(
         Panel(
             banner_grid,
-            title=t("doc_title_banner", lang=lang),
+            title=plain_sanitize(t("doc_title_banner", lang=lang)),
             subtitle=badge,
             border_style=border_col,
-            box=box.ROUNDED,
+            box=get_box_style(),
             padding=(0, 2),
         )
     )
+    console.print()
 
     if report.consumption_results:
         c_table = Table(
-            title=t("doc_title_consumption", lang=lang),
-            box=box.ROUNDED,
+            title=plain_sanitize(t("doc_title_consumption", lang=lang)),
+            box=get_box_style(),
             header_style="table.header",
             border_style="panel.border",
             padding=(0, 1),
@@ -133,8 +145,8 @@ def render_doctor_report(
 
     if report.generation_result or report.weather_result:
         s_table = Table(
-            title=t("title_doctor_sources", lang=lang),
-            box=box.ROUNDED,
+            title=plain_sanitize(t("title_doctor_sources", lang=lang)),
+            box=get_box_style(),
             header_style="table.header",
             border_style="panel.border",
             padding=(0, 1),
@@ -198,8 +210,8 @@ def render_doctor_report(
 
     if all_gaps:
         gap_table = Table(
-            title=t("title_doctor_gaps", lang=lang),
-            box=box.ROUNDED,
+            title=plain_sanitize(t("title_doctor_gaps", lang=lang)),
+            box=get_box_style(),
             header_style="table.header",
             border_style="panel.border",
             padding=(0, 1),
@@ -222,13 +234,22 @@ def render_doctor_report(
         )
 
         show_gaps = all_gaps if verbose else all_gaps[:10]
+        plain = is_plain_mode()
         for series_id, gap in show_gaps:
-            gap_table.add_row(series_id, gap.start_time, gap.end_time, f"{gap.missing_hours} h")
+            disp_series = (
+                (series_id[:19] + "..." if len(series_id) > 22 else series_id)
+                if plain
+                else series_id
+            )
+            gap_table.add_row(disp_series, gap.start_time, gap.end_time, f"{gap.missing_hours} h")
         if len(all_gaps) > 10 and not verbose:
+            hint = plain_sanitize(t("doc_verbose_hint", lang=lang))
+            if plain and len(hint) > 17:
+                hint = hint[:14] + "..."
             gap_table.add_row(
                 "...",
                 t("doc_more_gaps", lang=lang, count=len(all_gaps) - 10),
-                t("doc_verbose_hint", lang=lang),
+                hint,
                 "",
             )
 
@@ -287,14 +308,16 @@ def render_doctor_report(
     if not advice_items:
         advice_items.append(t("doc_adv_clean", lang=lang))
 
-    advice_content = Text.from_markup("\n".join(f" {item}" for item in advice_items))
+    advice_content = Text.from_markup(
+        "\n".join(f" {plain_sanitize(item)}" for item in advice_items)
+    )
 
     console.print(
         Panel(
             advice_content,
-            title=t("doc_title_advice", lang=lang),
+            title=plain_sanitize(t("doc_title_advice", lang=lang)),
             border_style="panel.border",
-            box=box.ROUNDED,
+            box=get_box_style(),
             padding=(0, 2),
         )
     )

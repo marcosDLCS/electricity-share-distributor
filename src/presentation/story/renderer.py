@@ -10,7 +10,10 @@ from src.config import get_language, get_precision
 from src.presentation.console import format_kwh
 from src.presentation.story.charts import (
     render_active_cups_table,
+    render_executive_takeaway_banner,
+    render_monthly_balance_data_table,
     render_monthly_balance_svg,
+    render_provenance_trust_strip,
     render_seasonal_spotlight,
 )
 from src.presentation.story.i18n import build_story_i18n
@@ -100,6 +103,9 @@ def generate_story_html_report(
     active_cups_table = render_active_cups_table(ctx, ui)
     seasonal_spotlight_html = render_seasonal_spotlight(ctx, ui)
     svg_monthly_chart = render_monthly_balance_svg(opt_result, is_es)
+    monthly_balance_table_html = render_monthly_balance_data_table(opt_result, ui, is_es)
+    executive_takeaways_html = render_executive_takeaway_banner(ctx, h_prev, ui)
+    trust_strip_html = render_provenance_trust_strip(ctx, ingestion_summary, ui)
 
     fake_zero_step1_html = ui["fake_zero_step1_tpl"].format(primary=primary_display)
     recovered_banner = ""
@@ -208,6 +214,9 @@ def generate_story_html_report(
             <p class="hero-sub" data-i18n="subtitle">{ui["subtitle"]}</p>
         </header>
 
+        {executive_takeaways_html}
+        {trust_strip_html}
+
         <!-- Chapter 1: Active Supplies -->
         <section id="ch-supplies" class="story-section" aria-labelledby="ch1-heading">
             <div class="chapter-head">
@@ -246,6 +255,10 @@ def generate_story_html_report(
                 </div>
                 <div id="cons-chart-legend" class="chart-legend"></div>
                 <div id="cons-chart-stats" class="chart-stats-strip"></div>
+                <details class="chart-data-details" id="cons-data-details">
+                    <summary data-i18n="tbl_toggle_data">{ui["tbl_toggle_data"]}</summary>
+                    <div id="cons-data-table-wrap" class="table-wrap"></div>
+                </details>
             </div>
 
             <div class="fake-zero-box">
@@ -337,6 +350,10 @@ def generate_story_html_report(
                 <div id="weather-chart-legend" class="chart-legend"></div>
                 <div id="weather-sky-breakdown" class="sky-breakdown-card" style="display:none;"></div>
                 <div id="weather-chart-stats" class="chart-stats-strip"></div>
+                <details class="chart-data-details" id="weather-data-details">
+                    <summary data-i18n="tbl_toggle_data">{ui["tbl_toggle_data"]}</summary>
+                    <div id="weather-data-table-wrap" class="table-wrap"></div>
+                </details>
             </div>
             <div id="weather-energy-insights" class="weather-insights-grid" style="display:none;"></div>
         </section>
@@ -358,6 +375,10 @@ def generate_story_html_report(
                 <div id="gen-chart-legend" class="chart-legend"></div>
                 <div id="gen-chart-stats" class="chart-stats-strip"></div>
                 <div id="gen-impact-strip" class="impact-strip"></div>
+                <details class="chart-data-details" id="gen-data-details">
+                    <summary data-i18n="tbl_toggle_data">{ui["tbl_toggle_data"]}</summary>
+                    <div id="gen-data-table-wrap" class="table-wrap"></div>
+                </details>
             </div>
         </section>
 
@@ -382,11 +403,12 @@ def generate_story_html_report(
                 <h3 class="sub-title" data-i18n="chart_traj_title">{ui["chart_traj_title"]}</h3>
                 <p style="font-size:0.88rem;color:var(--text-muted);margin-bottom:0.75rem;" data-i18n="chart_traj_sub">{ui["chart_traj_sub"]}</p>
                 <div class="chart-legend monthly-balance-legend" aria-label="Chart legend">
-                    <span class="legend-item"><span class="legend-bar-swatch" style="background:#d97706;"></span><span data-i18n="legend_bal_gen">{ui["legend_bal_gen"]}</span></span>
-                    <span class="legend-item"><span class="legend-bar-swatch" style="background:#0284c7;"></span><span data-i18n="legend_bal_dem">{ui["legend_bal_dem"]}</span></span>
-                    <span class="legend-item"><span class="legend-bar-swatch" style="background:#059669;"></span><span data-i18n="legend_bal_sc">{ui["legend_bal_sc"]}</span></span>
+                    <span class="legend-item"><span class="legend-bar-swatch" style="background:#9a3412;"></span><span data-i18n="legend_bal_gen">{ui["legend_bal_gen"]}</span></span>
+                    <span class="legend-item"><span class="legend-bar-swatch" style="background:#0369a1;background-image:repeating-linear-gradient(45deg,transparent,transparent 2px,rgba(255,255,255,0.4) 2px,rgba(255,255,255,0.4) 4px);"></span><span data-i18n="legend_bal_dem">{ui["legend_bal_dem"]}</span></span>
+                    <span class="legend-item"><span class="legend-bar-swatch" style="background:#047857;background-image:radial-gradient(rgba(255,255,255,0.5) 1px,transparent 1px);background-size:4px 4px;"></span><span data-i18n="legend_bal_sc">{ui["legend_bal_sc"]}</span></span>
                 </div>
                 <div class="chart-container">{svg_monthly_chart}</div>
+                {monthly_balance_table_html}
             </div>
 
             <div class="section-hourly-prevision">

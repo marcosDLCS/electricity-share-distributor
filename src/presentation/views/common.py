@@ -5,7 +5,6 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING, Final
 
-from rich import box
 from rich.align import Align
 from rich.columns import Columns
 from rich.panel import Panel
@@ -14,7 +13,7 @@ from rich.text import Text
 
 from src.config import SUPPORTED_LANGUAGES, get_language
 from src.i18n import t
-from src.presentation.console import console
+from src.presentation.console import console, get_box_style, is_plain_mode, plain_sanitize
 from src.version import get_version
 
 if TYPE_CHECKING:
@@ -64,28 +63,28 @@ def format_month_abbr(month: str | int, lang: str = "en") -> str:
 def render_help(lang: str | None = None) -> None:
     """Render a comprehensive, formatted help screen for the esd CLI tool."""
     title_text = Text()
-    title_text.append(f"{t('app_title', lang=lang)} ", style="solar")
+    title_text.append(f"{plain_sanitize(t('app_title', lang=lang))} ", style="solar")
     title_text.append(f"(esd v{get_version()})", style="table.header")
-    title_text.append(f"\n{t('app_subtitle', lang=lang)}", style="subtitle")
+    title_text.append(f"\n{plain_sanitize(t('app_subtitle', lang=lang))}", style="subtitle")
 
     console.print()
     console.print(
         Panel(
             Align.center(title_text),
-            box=box.ROUNDED,
+            box=get_box_style(),
             border_style="panel.border",
             padding=(1, 2),
         )
     )
 
     console.print(
-        f"[table.header]{t('overview_heading', lang=lang)}[/table.header]\n"
-        f"{t('overview_text', lang=lang)}\n"
+        f"[table.header]{plain_sanitize(t('overview_heading', lang=lang))}[/table.header]\n"
+        f"{plain_sanitize(t('overview_text', lang=lang))}\n"
     )
 
     cmd_table = Table(
-        title=f"[solar]{t('available_commands', lang=lang)}[/solar]",
-        box=box.ROUNDED,
+        title=f"[solar]{plain_sanitize(t('available_commands', lang=lang))}[/solar]",
+        box=get_box_style(),
         header_style="table.header",
         border_style="panel.border",
         show_lines=False,
@@ -93,17 +92,17 @@ def render_help(lang: str | None = None) -> None:
     cmd_table.add_column(t("cmd_name", lang=lang), style="success", no_wrap=True)
     cmd_table.add_column(t("cmd_desc", lang=lang), style="value")
 
-    cmd_table.add_row("init", t("cmd_init_desc", lang=lang))
-    cmd_table.add_row("doctor", t("cmd_doctor_desc", lang=lang))
-    cmd_table.add_row("calculate", t("cmd_calculate_desc", lang=lang))
-    cmd_table.add_row("config", t("cmd_config_desc", lang=lang))
-    cmd_table.add_row("clean", t("cmd_clean_desc", lang=lang))
+    cmd_table.add_row("init", plain_sanitize(t("cmd_init_desc", lang=lang)))
+    cmd_table.add_row("doctor", plain_sanitize(t("cmd_doctor_desc", lang=lang)))
+    cmd_table.add_row("calculate", plain_sanitize(t("cmd_calculate_desc", lang=lang)))
+    cmd_table.add_row("config", plain_sanitize(t("cmd_config_desc", lang=lang)))
+    cmd_table.add_row("clean", plain_sanitize(t("cmd_clean_desc", lang=lang)))
 
     console.print(cmd_table)
     console.print()
     console.print(
-        f"[table.header]{t('help_workflow_heading', lang=lang)}[/table.header]\n"
-        f"{t('help_workflow_body', lang=lang)}\n"
+        f"[table.header]{plain_sanitize(t('help_workflow_heading', lang=lang))}[/table.header]\n"
+        f"{plain_sanitize(t('help_workflow_body', lang=lang))}\n"
     )
 
 
@@ -117,12 +116,13 @@ def render_version(lang: str | None = None) -> None:
     info_table.add_column(style="value")
 
     info_table.add_row(
-        f"☀️ {t('lbl_version', lang=lang)}", f"[table.header]{version}[/table.header]"
+        plain_sanitize(f"☀️ {t('lbl_version', lang=lang)}"),
+        f"[table.header]{version}[/table.header]",
     )
-    info_table.add_row("🐍 Python", f"[dimmed]{py_version}[/dimmed]")
-    info_table.add_row(f"📜 {t('lbl_license', lang=lang)}", "[dimmed]MIT[/dimmed]")
+    info_table.add_row(plain_sanitize("🐍 Python"), f"[dimmed]{py_version}[/dimmed]")
+    info_table.add_row(plain_sanitize(f"📜 {t('lbl_license', lang=lang)}"), "[dimmed]MIT[/dimmed]")
     info_table.add_row(
-        f"🌐 {t('lbl_source', lang=lang)}",
+        plain_sanitize(f"🌐 {t('lbl_source', lang=lang)}"),
         "[dimmed]github.com/marcosDLCS/electricity-share-distributor[/dimmed]",
     )
 
@@ -130,7 +130,7 @@ def render_version(lang: str | None = None) -> None:
     title_text.append("Electricity Share Distributor ", style="solar")
     title_text.append("(esd)", style="value.strong")
 
-    subtitle = Text(f"\n{t('app_subtitle', lang=lang)}\n", style="subtitle")
+    subtitle = Text(f"\n{plain_sanitize(t('app_subtitle', lang=lang))}\n", style="subtitle")
 
     body = Text.assemble(title_text, subtitle)
     panel_content = Columns([body, info_table], equal=False, expand=True)
@@ -141,7 +141,7 @@ def render_version(lang: str | None = None) -> None:
             panel_content,
             title="[table.header]esd[/table.header]",
             border_style="panel.border",
-            box=box.ROUNDED,
+            box=get_box_style(),
             padding=(1, 2),
         )
     )
@@ -158,38 +158,39 @@ def render_init_success(
 ) -> None:
     """Render initialization result card."""
     title_key = "init_title_reinit" if was_already else "init_title_success"
-    title = f"[success]{t(title_key, lang=lang)}[/success]"
+    title = f"[success]{plain_sanitize(t(title_key, lang=lang))}[/success]"
     lang_name = SUPPORTED_LANGUAGES.get(lang, lang)
     prec_example = "53%" if precision == 0 else ("52.8%" if precision == 1 else "52.86%")
     msg_key = "init_reinit" if was_already else "init_success"
     msg = t(msg_key, lang=lang, language=lang_name)
     prec_desc = t("init_prec_desc", lang=lang, precision=precision, example=prec_example)
+    bullet = "*" if is_plain_mode() else "•"
 
     lines = [
         msg,
-        f"[dimmed]• {t('init_lbl_lang', lang=lang)}: [info]{lang_name}[/info] ({lang})[/dimmed]",
-        f"[dimmed]• {t('init_lbl_precision', lang=lang)}: [info]{prec_desc}[/info][/dimmed]",
-        f"[dimmed]• {t('init_lbl_timestamp', lang=lang)}: {initialized_at}[/dimmed]",
+        f"[dimmed]{bullet} {t('init_lbl_lang', lang=lang)}: [info]{lang_name}[/info] ({lang})[/dimmed]",
+        f"[dimmed]{bullet} {t('init_lbl_precision', lang=lang)}: [info]{prec_desc}[/info][/dimmed]",
+        f"[dimmed]{bullet} {t('init_lbl_timestamp', lang=lang)}: {initialized_at}[/dimmed]",
     ]
     if cleared_files > 0:
         clean_text = t("init_clean_cleared", lang=lang, count=cleared_files)
         lines.append(
-            f"[dimmed]• {t('init_lbl_output', lang=lang)}: [warning]{clean_text}[/warning][/dimmed]"
+            f"[dimmed]{bullet} {t('init_lbl_output', lang=lang)}: [warning]{clean_text}[/warning][/dimmed]"
         )
     else:
         clean_text = t("init_clean_ready", lang=lang)
         lines.append(
-            f"[dimmed]• {t('init_lbl_output', lang=lang)}: [info]{clean_text}[/info][/dimmed]"
+            f"[dimmed]{bullet} {t('init_lbl_output', lang=lang)}: [info]{clean_text}[/info][/dimmed]"
         )
 
     if demo_files_count > 0:
         demo_text = t("init_demo_seeded", lang=lang, count=demo_files_count)
         next_text = t("init_demo_next_steps", lang=lang)
         lines.append(
-            f"[dimmed]• {t('init_lbl_demo', lang=lang)}: [success]{demo_text}[/success][/dimmed]"
+            f"[dimmed]{bullet} {t('init_lbl_demo', lang=lang)}: [success]{demo_text}[/success][/dimmed]"
         )
         lines.append(
-            f"[dimmed]• {t('init_lbl_next', lang=lang)}: [info]{next_text}[/info][/dimmed]"
+            f"[dimmed]{bullet} {t('init_lbl_next', lang=lang)}: [info]{next_text}[/info][/dimmed]"
         )
 
     console.print()
@@ -198,7 +199,7 @@ def render_init_success(
             "\n".join(lines),
             title=title,
             border_style="panel.border.success",
-            box=box.ROUNDED,
+            box=get_box_style(),
             padding=(1, 2),
         )
     )
@@ -207,7 +208,7 @@ def render_init_success(
 
 def render_not_initialized_warning(lang: str | None = None) -> None:
     """Render warning if workspace has not been initialized."""
-    console.print(t("not_initialized_warning", lang=lang))
+    console.print(plain_sanitize(t("not_initialized_warning", lang=lang)))
 
 
 def render_cleanup_result(count: int, output_dir: str, lang: str | None = None) -> None:
@@ -223,9 +224,9 @@ def render_cleanup_result(count: int, output_dir: str, lang: str | None = None) 
     console.print(
         Panel(
             f"{msg}\n[dimmed]{t('lbl_directory', lang=lang)}: {output_dir}[/dimmed]",
-            title=f"[solar]{t('title_cleanup', lang=lang)}[/solar]",
+            title=f"[solar]{plain_sanitize(t('title_cleanup', lang=lang))}[/solar]",
             border_style=border,
-            box=box.ROUNDED,
+            box=get_box_style(),
             padding=(1, 2),
         )
     )
@@ -243,28 +244,32 @@ def render_export_success(
 
     label = t("export_footer_label", lang=lang)
     parent_dirs = {p.parent for p in exported_paths} if exported_paths else set()
+    check_sym = "[OK]" if is_plain_mode() else "✔"
+    bullet = "*" if is_plain_mode() else "•"
     if len(parent_dirs) == 1:
         parent = exported_paths[0].parent
         console.print(
-            f"[success]✔[/success] [value.strong]{label}[/value.strong] [dimmed]({parent})[/dimmed]:"
+            f"[success]{check_sym}[/success] [value.strong]{label}[/value.strong] [dimmed]({parent})[/dimmed]:"
         )
         for p in exported_paths:
-            console.print(f"  [dimmed]•[/dimmed] [value]{p.name}[/value]")
+            console.print(f"  [dimmed]{bullet}[/dimmed] [value]{p.name}[/value]")
     else:
-        console.print(f"[success]✔[/success] [value.strong]{label}[/value.strong]:")
+        console.print(f"[success]{check_sym}[/success] [value.strong]{label}[/value.strong]:")
         for p in exported_paths:
-            console.print(f"  [dimmed]•[/dimmed] [value]{p}[/value]")
+            console.print(f"  [dimmed]{bullet}[/dimmed] [value]{p}[/value]")
 
     if extra_note:
-        console.print(f"  [dimmed]{extra_note}[/dimmed]")
+        console.print(f"  [dimmed]{plain_sanitize(extra_note)}[/dimmed]")
     console.print()
 
 
 def render_config_view(cfg: AppConfig, lang: str | None = None) -> None:
     """Render active configuration parameters table."""
+    dash = "-" if is_plain_mode() else "—"
+    title_str = plain_sanitize(f"⚙️ {t('title_config', lang=lang)}")
     table = Table(
-        title=f"⚙️ [title]{t('title_config', lang=lang)}[/title]",
-        box=box.ROUNDED,
+        title=f"[title]{title_str}[/title]",
+        box=get_box_style(),
         header_style="table.header",
         border_style="panel.border",
         padding=(0, 1),
@@ -284,11 +289,11 @@ def render_config_view(cfg: AppConfig, lang: str | None = None) -> None:
     coords_val = (
         f"{cfg.latitude}, {cfg.longitude}"
         if cfg.latitude is not None and cfg.longitude is not None
-        else "—"
+        else dash
     )
     table.add_row("coordinates", coords_val)
-    table.add_row("initialized_at", str(cfg.initialized_at or "—"))
-    table.add_row("version", str(cfg.version or "—"))
+    table.add_row("initialized_at", str(cfg.initialized_at or dash))
+    table.add_row("version", str(cfg.version or dash))
 
     console.print()
     console.print(table)
@@ -305,21 +310,23 @@ def render_weather_result(
     grid.add_column(ratio=1)
     grid.add_column(ratio=1)
 
-    lat_str = f"{abs(result.latitude):.4f}°{'N' if result.latitude >= 0 else 'S'}"
-    lon_str = f"{abs(result.longitude):.4f}°{'E' if result.longitude >= 0 else 'W'}"
+    deg = " deg " if is_plain_mode() else "°"
+    arrow_sep = "->" if is_plain_mode() else "➔"
+    lat_str = f"{abs(result.latitude):.4f}{deg}{'N' if result.latitude >= 0 else 'S'}"
+    lon_str = f"{abs(result.longitude):.4f}{deg}{'E' if result.longitude >= 0 else 'W'}"
     coords_text = f"{lat_str}, {lon_str}"
 
     grid.add_row(
         f"[dimmed]{t('weather_lbl_coords', lang=lang)}[/dimmed]\n[success]{coords_text}[/success]",
         f"[dimmed]{t('weather_lbl_year', lang=lang)}[/dimmed]\n[solar]{result.year}[/solar] [dimmed]({result.total_hours:,} hrs)[/dimmed]",
-        f"[dimmed]{t('weather_lbl_period', lang=lang)}[/dimmed]\n[value]{result.start_date} ➔ {result.end_date}[/value]",
+        f"[dimmed]{t('weather_lbl_period', lang=lang)}[/dimmed]\n[value]{result.start_date} {arrow_sep} {result.end_date}[/value]",
     )
 
-    temp_summary = f"{result.avg_temperature:.1f}°C [dimmed]({result.min_temperature:.1f} / {result.max_temperature:.1f})[/dimmed]"
+    temp_summary = f"{result.avg_temperature:.1f}{deg}C [dimmed]({result.min_temperature:.1f} / {result.max_temperature:.1f})[/dimmed]"
     cloud_summary = f"{result.avg_cloud_cover:.1f}%"
     dest_str = f"{result.file_path.name}"
     if result.overwritten:
-        dest_str += f" {t('weather_overwritten', lang=lang)}"
+        dest_str += f" {plain_sanitize(t('weather_overwritten', lang=lang))}"
 
     grid.add_row(
         f"[dimmed]{t('weather_lbl_temp', lang=lang)} (Avg / Min / Max)[/dimmed]\n[metric]{temp_summary}[/metric]",
@@ -331,9 +338,9 @@ def render_weather_result(
     console.print(
         Panel(
             grid,
-            title=f"[panel.title]{t('title_weather', lang=lang)}[/panel.title]",
+            title=f"[panel.title]{plain_sanitize(t('title_weather', lang=lang))}[/panel.title]",
             border_style="panel.border",
-            box=box.ROUNDED,
+            box=get_box_style(),
             padding=(1, 2),
         )
     )

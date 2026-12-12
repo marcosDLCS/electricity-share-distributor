@@ -27,8 +27,6 @@ This document tracks prioritized, actionable improvement tasks for **Electricity
 
 | ID | Priority | Category | Strategic Pillar | Task |
 | :--- | :--- | :--- | :--- | :--- |
-| `DES-1` | `P2` | `Design` | Design & Accessibility | Elevate HTML Report into an Assembly-Ready Narrative with Full WCAG 2.1 AA Compliance |
-| `DES-2` | `P2` | `Design` | Design & Accessibility | Craft Signature 80-Column Terminal UX with Human-Readable Labels & `NO_COLOR`/`--plain` Accessibility |
 | `FEAT-1` | `P3` | `Features` | New Disruptive Features (Deferred) | Automated Anomaly, Drift & Equipment Malfunction Detector |
 | `FEAT-2` | `P3` | `Features` | New Disruptive Features (Deferred) | Opt-In Spanish Tariff (2.0TD / 3.0TD) Economic Savings Simulator |
 
@@ -84,18 +82,4 @@ _No pending tasks._
 
 ## 🎨 Design
 
-### `DES-1` (`P2`) — Elevate HTML Report into an Assembly-Ready Narrative with Full WCAG 2.1 AA Compliance
-- **Goal:** Differentiate the standalone HTML report with executive clarity, print-ready finish for an HOA general assembly (*junta de vecinos*), and full accessibility for every neighbor.
-- **Target Components:** `src/presentation/story_report.py` (or `src/presentation/story/`), `src/presentation/story_data.py`, and `tests/test_html_report.py`.
-- **Acceptance Criteria:**
-  1. Add a scannable top-of-page **3-Point Executive Takeaway Banner**, a **Data Provenance & Meter Health Trust Strip** (coverage + flagged anomalies without altering raw data), synchronized SVG hover crosshairs, and crisp A4 `@media print` pagination (`break-inside: avoid`).
-  2. Enforce ≥4.5:1 text and ≥3:1 non-text contrast across Light, Dark, and High-Contrast themes, plus colorblind-safe palettes and distinct dash/marker patterns so no visual relies on color alone.
-  3. Provide collapsible `<details>` data tables beneath every SVG chart, full keyboard support (`Tab`, arrow keys, `Escape`), and complete `@media (prefers-reduced-motion: reduce)` suppression, backed by automated HTML accessibility assertions.
-
-### `DES-2` (`P2`) — Craft Signature 80-Column Terminal UX with Human-Readable Labels & `NO_COLOR`/`--plain` Accessibility
-- **Goal:** Make every terminal view immediately legible to non-technical readers at 80 columns and 100% accessible without ANSI colors, Unicode emojis, or box-drawing characters.
-- **Target Components:** `src/presentation/views/matrix.py`, `src/presentation/views/summary.py`, `src/presentation/views/doctor.py`, `src/presentation/console.py`, `src/cli.py`, and `tests/test_presentation.py`.
-- **Acceptance Criteria:**
-  1. Display concise human-readable facility `use` names (falling back to masked CUPS only when unnamed) in the 80-column shares matrix with a compact CUPS reference caption, harmonizing vertical rhythm and badges across `doctor` and `calculate`.
-  2. Respect `NO_COLOR` / `TERM=dumb` and add a `--plain` flag (or `ESD_PLAIN=1`) rendering ASCII-safe borders, text status tags (`[OK]`, `[WARN]`, `[ERR]`), and explicit directional indicators (`+`/`-` or `▲`/`▼`).
-  3. Verify zero wrapping/truncation regressions at exact 80-column width and add automated no-color and plain-mode snapshot tests in both EN and ES.
+_No pending tasks._

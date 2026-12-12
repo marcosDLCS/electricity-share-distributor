@@ -19,25 +19,25 @@ if TYPE_CHECKING:
     from src.optimization.models import CommunityMonthlyMetrics, OptimizationResult
 
 CUPS_PALETTE: Final[tuple[str, ...]] = (
-    "#0284c7",  # Sky Blue
-    "#d97706",  # Warm Amber
-    "#059669",  # Emerald
-    "#7c3aed",  # Violet
-    "#db2777",  # Rose
-    "#0891b2",  # Cyan
-    "#ea580c",  # Terracotta
-    "#4f46e5",  # Indigo
-    "#65a30d",  # Olive Lime
-    "#be123c",  # Crimson
+    "#0072B2",  # Okabe-Ito Blue (WCAG AA)
+    "#9A3412",  # Burnt Sienna (WCAG AA)
+    "#047857",  # Deep Emerald (WCAG AA)
+    "#9D174D",  # Deep Rose (WCAG AA)
+    "#6D28D9",  # Deep Violet (WCAG AA)
+    "#0E7490",  # Deep Cyan (WCAG AA)
+    "#C2410C",  # Deep Terracotta (WCAG AA)
+    "#1D4ED8",  # Royal Blue (WCAG AA)
+    "#4D7C0F",  # Olive Moss (WCAG AA)
+    "#9F1239",  # Crimson (WCAG AA)
 )
 
 YEAR_PALETTE: Final[tuple[str, ...]] = (
-    "#0284c7",
-    "#d97706",
-    "#059669",
-    "#7c3aed",
-    "#db2777",
-    "#0891b2",
+    "#0072B2",
+    "#9A3412",
+    "#047857",
+    "#9D174D",
+    "#6D28D9",
+    "#0E7490",
 )
 
 POINT_SHAPES: Final[tuple[str, ...]] = ("circle", "square", "diamond", "triangle")

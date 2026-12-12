@@ -647,3 +647,324 @@ def test_render_export_success_one_per_line(
     assert "• 20261212_120000_esd_monthly_shares.csv" in out
     assert "• 20261212_120000_esd_interactive_report.html" in out
     assert max(len(line) for line in out.splitlines()) <= 80
+
+
+def test_matrix_human_readable_facility_names_and_cups_caption_80col(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify 80-col matrix prints human-readable use names, masked fallback when unnamed, and CUPS caption."""
+    from io import StringIO
+
+    from rich.console import Console
+
+    from src.optimization.models import (
+        CommunityMonthlyMetrics,
+        CupsMonthlyMetrics,
+        OptimizationResult,
+    )
+    from src.presentation.console import CUSTOM_THEME
+    from src.presentation.views import matrix as matrix_view
+
+    cups_named = "ES0021000000000001AA"
+    cups_unnamed = "ES0021000000000002BB"
+    months_sample = [
+        CommunityMonthlyMetrics(
+            month=f"{m:02d}",
+            strategy="optimal",
+            total_consumption_kwh=500.0,
+            total_generation_kwh=800.0,
+            total_self_consumed_kwh=400.0,
+            total_surplus_kwh=400.0,
+            total_grid_demand_kwh=100.0,
+            self_consumption_rate=50.0,
+            solar_coverage_rate=80.0,
+            beta_sum=1.0,
+            cups_metrics=[
+                CupsMonthlyMetrics(
+                    cups=cups_named,
+                    month=f"{m:02d}",
+                    beta=0.75,
+                    consumption_kwh=375.0,
+                    generation_allocated_kwh=600.0,
+                    self_consumed_kwh=300.0,
+                    surplus_kwh=300.0,
+                    grid_demand_kwh=75.0,
+                    self_consumption_rate=50.0,
+                    solar_coverage_rate=80.0,
+                    use="Aerotermia",
+                ),
+                CupsMonthlyMetrics(
+                    cups=cups_unnamed,
+                    month=f"{m:02d}",
+                    beta=0.25,
+                    consumption_kwh=125.0,
+                    generation_allocated_kwh=200.0,
+                    self_consumed_kwh=100.0,
+                    surplus_kwh=100.0,
+                    grid_demand_kwh=25.0,
+                    self_consumption_rate=50.0,
+                    solar_coverage_rate=80.0,
+                    use="",
+                ),
+            ],
+            has_data=True,
+        )
+        for m in range(1, 13)
+    ]
+    opt_res = OptimizationResult(
+        strategy="optimal",
+        monthly_results=months_sample,
+        total_summary=months_sample[0],
+        cups_list=[cups_named, cups_unnamed],
+        cups_uses={cups_named: "Aerotermia", cups_unnamed: ""},
+    )
+
+    for lang, expected_hdr, expected_ref in (
+        ("en", "Facility", "CUPS Ref:"),
+        ("es", "Servicio", "Ref. CUPS:"),
+    ):
+        buf = StringIO()
+        con = Console(file=buf, width=80, force_terminal=False, theme=CUSTOM_THEME)
+        monkeypatch.setattr(matrix_view, "console", con)
+        matrix_view.render_coefficients_matrix_table(opt_res, lang=lang, precision=0)
+        out = buf.getvalue()
+        assert expected_hdr in out
+        assert "Aerotermia" in out
+        assert "00000002BB" in out
+        assert expected_ref in out
+        assert "Aerotermia (…00000001AA)" in out
+        assert max(len(line) for line in out.splitlines()) <= 80
+
+
+def test_plain_mode_and_no_color_accessibility_en_es(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify NO_COLOR, TERM=dumb, ESD_PLAIN, and plain mode disable ANSI and render <=80 col ASCII."""
+    from src.ingestion.doctor import (
+        DoctorReport,
+        GapInterval,
+        OverlapCheckResult,
+        SeriesCheckResult,
+    )
+    from src.ingestion.schema import IngestionSummary
+    from src.optimization.models import (
+        CommunityMonthlyMetrics,
+        CupsMonthlyMetrics,
+        OptimizationResult,
+    )
+    from src.presentation import console as con_mod
+    from src.presentation.story_data import (
+        ConsumptionHistoryData,
+        GenerationHistoryData,
+        MonthlySeriesYear,
+    )
+    from src.presentation.views import common as common_view
+    from src.presentation.views import doctor as doctor_view
+    from src.presentation.views import matrix as matrix_view
+    from src.presentation.views import summary as summary_view
+
+    # Env detection checks
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("ESD_PLAIN", "1")
+    con_mod.configure_console(plain=None, no_color=None)
+    assert con_mod.is_no_color() is True
+    assert con_mod.is_plain_mode() is True
+
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.delenv("ESD_PLAIN", raising=False)
+    monkeypatch.setenv("TERM", "dumb")
+    con_mod.configure_console(plain=None, no_color=None)
+    assert con_mod.is_no_color() is True
+    assert con_mod.is_plain_mode() is False
+
+    report = DoctorReport(
+        consumption_results=[
+            SeriesCheckResult(
+                identifier="ES0021000000000001AA",
+                source_type="consumption",
+                files_count=1,
+                use="Aerotermia",
+                is_primary=True,
+                total_records=744,
+                expected_hours=744,
+                missing_hours=0,
+                status="ok",
+                notes=[],
+            )
+        ],
+        generation_result=SeriesCheckResult(
+            identifier="Huawei",
+            source_type="generation",
+            files_count=1,
+            total_records=700,
+            expected_hours=744,
+            missing_hours=44,
+            status="warning",
+            gaps=[
+                GapInterval(
+                    start_time="2026-07-10 00:00", end_time="2026-07-11 19:00", missing_hours=44
+                )
+            ],
+            notes=["1 inverter telemetry outage(s) detected (>=48h zero generation, 72h total)."],
+        ),
+        weather_result=SeriesCheckResult(
+            identifier="Weather",
+            source_type="weather",
+            files_count=1,
+            total_records=744,
+            expected_hours=744,
+            missing_hours=0,
+            status="ok",
+            notes=[],
+        ),
+        overlap=OverlapCheckResult(
+            common_start="2026-07-01 00:00:00",
+            common_end="2026-07-31 23:00:00",
+            common_hours=744,
+            cups_count=1,
+        ),
+        overall_status="warning",
+        can_calculate=True,
+    )
+
+    months_sample = [
+        CommunityMonthlyMetrics(
+            month=f"{m:02d}",
+            strategy="optimal",
+            total_consumption_kwh=500.0,
+            total_generation_kwh=800.0,
+            solar_hours_generation_kwh=800.0,
+            solar_hours_consumption_kwh=450.0,
+            total_self_consumed_kwh=400.0,
+            total_surplus_kwh=400.0,
+            total_grid_demand_kwh=100.0,
+            self_consumption_rate=50.0,
+            solar_coverage_rate=80.0,
+            solar_hours_coverage_rate=88.9,
+            beta_sum=1.0,
+            cups_metrics=[
+                CupsMonthlyMetrics(
+                    cups="ES0021000000000001AA",
+                    month=f"{m:02d}",
+                    beta=1.0,
+                    consumption_kwh=500.0,
+                    generation_allocated_kwh=800.0,
+                    self_consumed_kwh=400.0,
+                    surplus_kwh=400.0,
+                    grid_demand_kwh=100.0,
+                    self_consumption_rate=50.0,
+                    solar_coverage_rate=80.0,
+                    use="Aerotermia",
+                )
+            ],
+            has_data=True,
+        )
+        for m in range(1, 13)
+    ]
+    opt_res = OptimizationResult(
+        strategy="optimal",
+        monthly_results=months_sample,
+        total_summary=months_sample[0],
+        cups_list=["ES0021000000000001AA"],
+        cups_uses={"ES0021000000000001AA": "Aerotermia"},
+    )
+    ingest = IngestionSummary(
+        cups_count=1,
+        cups_list=["ES0021000000000001AA"],
+        consumption_files_loaded=1,
+        generation_files_loaded=1,
+        start_time="2026-07-01 00:00:00",
+        end_time="2026-07-31 23:00:00",
+        total_hours=744,
+    )
+    yr2025 = MonthlySeriesYear(
+        year=2025,
+        values=[1000.0] + [None] * 11,
+        statuses=["complete"] + ["no_data"] * 11,
+        days=[(31, 31)] + [(0, 30)] * 11,
+        annual_total_kwh=1000.0,
+        complete_months_count=1,
+    )
+    yr2026 = MonthlySeriesYear(
+        year=2026,
+        values=[900.0] + [None] * 11,
+        statuses=["complete"] + ["no_data"] * 11,
+        days=[(31, 31)] + [(0, 30)] * 11,
+        annual_total_kwh=900.0,
+        complete_months_count=1,
+    )
+    cons_hist = ConsumptionHistoryData(
+        years=[2025, 2026],
+        cups_order=["ES0021000000000001AA"],
+        community={2025: yr2025, 2026: yr2026},
+        by_cups={},
+        reference_period_label="2026",
+        reconciled_hours_count=0,
+        recovered_kwh=0.0,
+    )
+    gen_hist = GenerationHistoryData(
+        years=[2025, 2026],
+        by_year={2025: yr2025, 2026: yr2026},
+        solar_hours_demand_by_month=[None] * 12,
+    )
+
+    try:
+        con_mod.configure_console(plain=True, no_color=True)
+        monkeypatch.setattr(con_mod.console, "width", 80)
+        for lang in ("en", "es"):
+            with con_mod.console.capture() as capture:
+                doctor_view.render_doctor_report(report, lang=lang)
+                summary_view.render_community_summary(
+                    ingest, months_sample[0], lang=lang, opt_result=opt_res
+                )
+                summary_view.render_monthly_consumption_yoy_table(cons_hist, lang=lang)
+                summary_view.render_monthly_generation_yoy_table(gen_hist, lang=lang)
+                matrix_view.render_coefficients_matrix_table(opt_res, lang=lang, precision=0)
+                common_view.render_export_success(
+                    [Path("20261212_esd_monthly_shares.csv")], lang=lang
+                )
+
+            rendered = capture.get()
+            assert "\x1b[" not in rendered
+            assert "+-" in rendered
+            assert "[OK]" in rendered
+            assert "[WARN]" in rendered
+            assert "-10.0%" in rendered
+            assert "▲" not in rendered
+            assert "▼" not in rendered
+            assert "╭" not in rendered
+            assert "✓" not in rendered
+            if lang == "en":
+                non_ascii = [ch for ch in rendered if ord(ch) >= 128]
+                assert non_ascii == [], (
+                    f"Unexpected non-ASCII chars in EN plain output: {set(non_ascii)}"
+                )
+            assert max(len(line) for line in rendered.splitlines()) <= 80
+    finally:
+        con_mod.configure_console(plain=None, no_color=None)
+
+
+def test_cli_plain_flag_enables_ascii_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify esd --plain -V and esd doctor --plain run cleanly in pure 80-col ASCII."""
+    from typer.testing import CliRunner
+
+    from src.cli import app
+
+    cli_runner = CliRunner()
+    ver_res = cli_runner.invoke(app, ["--plain", "--version"])
+    assert ver_res.exit_code == 0
+    assert "\x1b[" not in ver_res.output
+    assert "+-" in ver_res.output
+    assert all(ord(ch) < 128 for ch in ver_res.output)
+
+    monkeypatch.chdir(tmp_path)
+    init_res = cli_runner.invoke(app, ["init", "--demo", "--plain"])
+    assert init_res.exit_code == 0
+    doc_res = cli_runner.invoke(app, ["doctor", "--plain"])
+    assert doc_res.exit_code == 0
+    assert "[WARN]" in doc_res.output
+    assert all(ord(ch) < 128 for ch in doc_res.output)
+    assert max(len(line) for line in doc_res.output.splitlines()) <= 80

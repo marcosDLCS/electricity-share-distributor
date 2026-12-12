@@ -11,6 +11,9 @@ from src.presentation.story_data import parse_month_int
 from src.presentation.views.common import MONTH_ABBR_EN, MONTH_ABBR_ES
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from src.ingestion.schema import IngestionSummary
     from src.optimization.models import OptimizationResult
     from src.presentation.story.i18n import StoryI18nMap
     from src.presentation.story_data import SeasonalSpotlightSide, StoryReportContext
@@ -53,17 +56,23 @@ def render_monthly_balance_svg(
         'aria-label="Monthly generation, demand and self-consumption chart" xmlns="http://www.w3.org/2000/svg">',
         "<defs>",
         '  <linearGradient id="gradGen" x1="0" y1="0" x2="0" y2="1">',
-        '    <stop offset="0%" stop-color="#d97706" stop-opacity="0.95"/>',
-        '    <stop offset="100%" stop-color="#b45309" stop-opacity="0.65"/>',
+        '    <stop offset="0%" stop-color="#9a3412" stop-opacity="0.96"/>',
+        '    <stop offset="100%" stop-color="#7c2d12" stop-opacity="0.72"/>',
         "  </linearGradient>",
         '  <linearGradient id="gradDem" x1="0" y1="0" x2="0" y2="1">',
-        '    <stop offset="0%" stop-color="#0284c7" stop-opacity="0.95"/>',
-        '    <stop offset="100%" stop-color="#0369a1" stop-opacity="0.65"/>',
+        '    <stop offset="0%" stop-color="#0369a1" stop-opacity="0.96"/>',
+        '    <stop offset="100%" stop-color="#075985" stop-opacity="0.72"/>',
         "  </linearGradient>",
         '  <linearGradient id="gradSc" x1="0" y1="0" x2="0" y2="1">',
-        '    <stop offset="0%" stop-color="#059669" stop-opacity="0.98"/>',
-        '    <stop offset="100%" stop-color="#047857" stop-opacity="0.7"/>',
+        '    <stop offset="0%" stop-color="#047857" stop-opacity="0.98"/>',
+        '    <stop offset="100%" stop-color="#065f46" stop-opacity="0.74"/>',
         "  </linearGradient>",
+        '  <pattern id="patDem" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">',
+        '    <line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,255,255,0.34)" stroke-width="2"/>',
+        "  </pattern>",
+        '  <pattern id="patSc" width="6" height="6" patternUnits="userSpaceOnUse">',
+        '    <circle cx="3" cy="3" r="1.15" fill="rgba(255,255,255,0.42)"/>',
+        "  </pattern>",
         "</defs>",
     ]
 
@@ -115,12 +124,16 @@ def render_monthly_balance_svg(
         )
 
         svg_elements.append(
-            f'<g class="chart-col" tabindex="0" data-tooltip="{tip_data}" '
-            'onmouseenter="showTooltip(event, this)" onfocus="showTooltip(event, this)" '
-            'onmouseleave="hideTooltip()" onblur="hideTooltip()">'
+            f'<g class="chart-col" tabindex="0" data-month-idx="{m_int - 1}" data-tooltip="{tip_data}" '
+            f'onmouseenter="showTooltip(event, this);syncCrosshair({m_int - 1})" '
+            f'onfocus="showTooltip(event, this);syncCrosshair({m_int - 1})" '
+            'onmouseleave="hideTooltip();clearCrosshair()" onblur="hideTooltip();clearCrosshair()">'
         )
         svg_elements.append(
             f'  <rect x="{cx - slot_w / 2:.1f}" y="{pad_top}" width="{slot_w:.1f}" height="{chart_h}" class="hover-bg"/>'
+        )
+        svg_elements.append(
+            f'  <line x1="{cx:.1f}" y1="{pad_top}" x2="{cx:.1f}" y2="{pad_top + chart_h}" class="crosshair-line"/>'
         )
         svg_elements.append(
             f'  <rect x="{x_gen:.1f}" y="{y_gen:.1f}" width="{bar_w:.1f}" height="{h_gen:.1f}" rx="3" fill="url(#gradGen)"/>'
@@ -129,7 +142,13 @@ def render_monthly_balance_svg(
             f'  <rect x="{x_dem:.1f}" y="{y_dem:.1f}" width="{bar_w:.1f}" height="{h_dem:.1f}" rx="3" fill="url(#gradDem)"/>'
         )
         svg_elements.append(
+            f'  <rect x="{x_dem:.1f}" y="{y_dem:.1f}" width="{bar_w:.1f}" height="{h_dem:.1f}" rx="3" fill="url(#patDem)"/>'
+        )
+        svg_elements.append(
             f'  <rect x="{x_sc:.1f}" y="{y_sc:.1f}" width="{bar_w:.1f}" height="{h_sc:.1f}" rx="3" fill="url(#gradSc)"/>'
+        )
+        svg_elements.append(
+            f'  <rect x="{x_sc:.1f}" y="{y_sc:.1f}" width="{bar_w:.1f}" height="{h_sc:.1f}" rx="3" fill="url(#patSc)"/>'
         )
         svg_elements.append(
             f'  <text x="{cx:.1f}" y="{height - pad_bottom + 22}" text-anchor="middle" class="x-label" data-month="{m_2d}">{escape(m_name)}</text>'
@@ -275,5 +294,179 @@ def render_seasonal_spotlight(
         f"<h3 class='sub-title' data-i18n='spotlight_title'>{ui['spotlight_title']}</h3>"
         f"<div class='{grid_cls}'>{''.join(cards_html)}</div>"
         f"{takeaway_html}"
+        "</div>"
+    )
+
+
+def render_monthly_balance_data_table(
+    opt_result: OptimizationResult,
+    ui: StoryI18nMap,
+    is_es: bool,
+) -> str:
+    """Render collapsible WCAG-accessible HTML data table beneath the monthly balance SVG."""
+    active_months = [m for m in opt_result.monthly_results if m.has_data]
+    if not active_months:
+        return ""
+
+    months_full = ui.get("months_full")
+    rows: list[str] = []
+    for m in active_months:
+        m_int = parse_month_int(m.month)
+        m_2d = f"{m_int:02d}"
+        m_label = (
+            months_full.get(m_2d, m_2d)
+            if isinstance(months_full, dict)
+            else (MONTH_ABBR_ES if is_es else MONTH_ABBR_EN).get(m_2d, m.month)
+        )
+        rows.append(
+            "<tr>"
+            f"<th scope='row' data-month-full='{m_2d}'>{escape(str(m_label))}</th>"
+            f"<td class='num'>{m.total_generation_kwh:,.1f}</td>"
+            f"<td class='num'>{m.total_consumption_kwh:,.1f}</td>"
+            f"<td class='num'>{m.total_self_consumed_kwh:,.1f}</td>"
+            f"<td class='num'>{m.total_surplus_kwh:,.1f}</td>"
+            f"<td class='num'>{m.self_consumption_rate:.1f}%</td>"
+            "</tr>"
+        )
+
+    return (
+        "<details class='chart-data-details' id='monthly-balance-details'>"
+        f"<summary data-i18n='tbl_toggle_data'>{ui['tbl_toggle_data']}</summary>"
+        "<div class='table-wrap'>"
+        "<table>"
+        "<thead><tr>"
+        f"<th scope='col' data-i18n='tbl_col_month'>{ui['tbl_col_month']}</th>"
+        f"<th scope='col' class='num' data-i18n='tbl_col_gen'>{ui['tbl_col_gen']}</th>"
+        f"<th scope='col' class='num' data-i18n='tbl_col_dem'>{ui['tbl_col_dem']}</th>"
+        f"<th scope='col' class='num' data-i18n='tbl_col_sc'>{ui['tbl_col_sc']}</th>"
+        f"<th scope='col' class='num' data-i18n='tbl_col_surplus'>{ui['tbl_col_surplus']}</th>"
+        f"<th scope='col' class='num' data-i18n='tbl_col_rate'>{ui['tbl_col_rate']}</th>"
+        "</tr></thead>"
+        f"<tbody>{''.join(rows)}</tbody>"
+        "</table>"
+        "</div>"
+        "</details>"
+    )
+
+
+def render_executive_takeaway_banner(
+    ctx: StoryReportContext,
+    h_prev: Mapping[str, object],
+    ui: StoryI18nMap,
+) -> str:
+    """Render top-of-page 3-point Executive Takeaway Banner for HOA assembly review."""
+    sc_kwh = format_kwh(float(h_prev.get("hourly_sc_kwh", 0.0)))
+    sc_rate = f"{float(h_prev.get('hourly_sc_rate', 0.0)):.1f}"
+    base_kwh = format_kwh(float(h_prev.get("single_sc_kwh", 0.0)))
+    gain_kwh = format_kwh(float(h_prev.get("gain_total_kwh", 0.0)))
+    gain_pct = f"{float(h_prev.get('gain_total_pct', 0.0)):.1f}"
+    card1_html = str(ui["exec_card1_tpl"]).format(
+        sc_kwh=sc_kwh,
+        sc_rate=sc_rate,
+        base_kwh=base_kwh,
+        gain_kwh=gain_kwh,
+        gain_pct=gain_pct,
+    )
+
+    lead = ctx.active_cups[0] if ctx.active_cups else None
+    lead_use = escape(lead.use or lead.cups) if lead else "—"
+    lead_pct = f"{lead.consumption_share_pct:.1f}" if lead else "0.0"
+    sp = ctx.seasonal_spotlight
+    if sp.winter is not None and sp.summer is not None and sp.top_mover_cups:
+        card2_html = str(ui["exec_card2_spot_tpl"]).format(
+            lead_use=lead_use,
+            lead_pct=lead_pct,
+            mover_use=escape(sp.top_mover_use or sp.top_mover_cups),
+            w=f"{sp.top_mover_winter_pct:.1f}",
+            s=f"{sp.top_mover_summer_pct:.1f}",
+        )
+    else:
+        card2_html = str(ui["exec_card2_top_tpl"]).format(
+            lead_use=lead_use,
+            lead_pct=lead_pct,
+            top_kwh=format_kwh(lead.annual_consumption_kwh) if lead else "0.00 kWh",
+        )
+
+    cups_count = len(ctx.active_cups)
+    rec_kwh = ctx.consumption_history.recovered_kwh
+    if rec_kwh > 0:
+        card3_html = str(ui["exec_card3_rec_tpl"]).format(
+            cups_count=cups_count,
+            rec_kwh=format_kwh(rec_kwh),
+        )
+    else:
+        card3_html = str(ui["exec_card3_tpl"]).format(cups_count=cups_count)
+
+    return (
+        f'<section id="executive-takeaways" class="exec-banner" aria-label="{escape(str(ui["exec_banner_aria"]))}" data-i18n-aria="exec_banner_aria">'
+        '<div class="exec-takeaway-grid">'
+        "<article class='exec-card'>"
+        f"<div class='exec-card-label' data-i18n='exec_card1_label'>{ui['exec_card1_label']}</div>"
+        f"<p class='exec-card-body' id='exec-card1-body'>{card1_html}</p>"
+        "</article>"
+        "<article class='exec-card exec-demand'>"
+        f"<div class='exec-card-label' data-i18n='exec_card2_label'>{ui['exec_card2_label']}</div>"
+        f"<p class='exec-card-body' id='exec-card2-body'>{card2_html}</p>"
+        "</article>"
+        "<article class='exec-card exec-solar'>"
+        f"<div class='exec-card-label' data-i18n='exec_card3_label'>{ui['exec_card3_label']}</div>"
+        f"<p class='exec-card-body' id='exec-card3-body'>{card3_html}</p>"
+        "</article>"
+        "</div>"
+        "</section>"
+    )
+
+
+def render_provenance_trust_strip(
+    ctx: StoryReportContext,
+    ingestion_summary: IngestionSummary,
+    ui: StoryI18nMap,
+) -> str:
+    """Render compact Data Provenance & Meter Health Trust Strip before Chapter 1."""
+    inc_cons = sum(
+        1
+        for yr in ctx.consumption_history.community.values()
+        for st in yr.statuses
+        if st == "incomplete"
+    )
+    inc_gen = sum(
+        1
+        for yr in ctx.generation_history.by_year.values()
+        for st in yr.statuses
+        if st == "incomplete"
+    )
+    inc_total = max(inc_cons, inc_gen)
+    comp_html = (
+        escape(str(ui["trust_inc_tpl"]).format(inc=inc_total))
+        if inc_total > 0
+        else str(ui["trust_all_complete"])
+    )
+
+    anom_hours = ctx.generation_history.telemetry_anomaly_hours
+    if anom_hours > 0:
+        integrity_cls = "trust-chip-warn"
+        integrity_html = escape(str(ui["trust_flagged_tpl"]).format(count=anom_hours))
+    else:
+        integrity_cls = "trust-chip-ok"
+        integrity_html = str(ui["trust_clean_status"])
+
+    has_weather = bool(ctx.weather_history and ctx.weather_history.has_data)
+    weather_txt = ui["trust_weather_ok"] if has_weather else ui["trust_weather_none"]
+
+    start_d = escape((ingestion_summary.start_time or "")[:10])
+    end_d = escape((ingestion_summary.end_time or "")[:10])
+    hours_n = f"{ingestion_summary.total_hours:,} h"
+
+    return (
+        f'<div id="data-provenance-strip" class="trust-strip" role="region" '
+        f'aria-label="{escape(str(ui["trust_strip_aria"]))}" data-i18n-aria="trust_strip_aria">'
+        f"<span class='trust-chip'><strong data-i18n='trust_period_lbl'>{ui['trust_period_lbl']}:</strong> "
+        f"<span>{start_d} ➔ {end_d} ({hours_n})</span></span>"
+        f"<span class='trust-chip'><strong data-i18n='trust_completeness_lbl'>{ui['trust_completeness_lbl']}:</strong> "
+        f"<span id='trust-completeness-val' data-inc-count='{inc_total}'>{comp_html}</span></span>"
+        f"<span class='trust-chip'><strong data-i18n='trust_weather_lbl'>{ui['trust_weather_lbl']}:</strong> "
+        f"<span id='trust-weather-val' data-has-weather='{'true' if has_weather else 'false'}'>{weather_txt}</span></span>"
+        f"<span class='trust-chip'><strong data-i18n='trust_integrity_lbl'>{ui['trust_integrity_lbl']}:</strong> "
+        f"<span id='trust-integrity-val' class='{integrity_cls}' data-anom-hours='{anom_hours}'>{integrity_html}</span></span>"
         "</div>"
     )

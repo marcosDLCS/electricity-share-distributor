@@ -130,7 +130,7 @@ STORY_SCRIPT_BODY: Final[str] = """
 
             seriesList.forEach((s, sIdx) => {
                 const shape = STORY_DATA.shapes[sIdx % STORY_DATA.shapes.length];
-                const baseDash = s.forceDash || (isHc ? STORY_DATA.dashes[sIdx % STORY_DATA.dashes.length] : '');
+                const baseDash = s.forceDash || STORY_DATA.dashes[sIdx % STORY_DATA.dashes.length];
                 const vals = s.values || [];
                 const stats = s.statuses || [];
 
@@ -167,7 +167,7 @@ STORY_SCRIPT_BODY: Final[str] = """
                     mIdx: mIdx,
                     mCode: mCode
                 }));
-                parts.push(`<g class="chart-col" tabindex="0" data-line-tip="${tipPayload}" onmouseenter="showLineTooltip(event, this)" onfocus="showLineTooltip(event, this)" onmouseleave="hideTooltip()" onblur="hideTooltip()">`);
+                parts.push(`<g class="chart-col" tabindex="0" data-month-idx="${mIdx}" data-line-tip="${tipPayload}" onmouseenter="showLineTooltip(event, this);syncCrosshair(${mIdx})" onfocus="showLineTooltip(event, this);syncCrosshair(${mIdx})" onmouseleave="hideTooltip();clearCrosshair()" onblur="hideTooltip();clearCrosshair()">`);
                 parts.push(`<rect x="${(cx - slotW / 2).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${chartH}" class="hover-bg"/>`);
                 parts.push(`<line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${padT + chartH}" class="crosshair-line"/>`);
                 parts.push(`<text x="${cx.toFixed(1)}" y="${height - padB + 22}" text-anchor="middle" class="x-label" data-month="${mCode}">${escapeHtml(mShort)}</text>`);
@@ -216,7 +216,7 @@ STORY_SCRIPT_BODY: Final[str] = """
 
         function getActiveGenerationSeries() {
             const gen = STORY_DATA.generation;
-            const palette = ['#d97706', '#059669', '#0284c7', '#7c3aed', '#db2777'];
+            const palette = STORY_DATA.year_palette;
             const yrs = genSelectedYears.length ? genSelectedYears : [String(gen.years[gen.years.length - 1] || '')];
             const out = yrs.map((yr, idx) => {
                 const yrObj = gen.by_year[yr] || { values: [], statuses: [], days: [], annual_total_kwh: 0 };
@@ -236,7 +236,7 @@ STORY_SCRIPT_BODY: Final[str] = """
                 out.push({
                     key: 'solar_dem',
                     label: t.gen_legend_demand,
-                    color: '#0284c7',
+                    color: '#0369a1',
                     forceDash: '4 4',
                     values: gen.solar_hours_demand_by_month,
                     statuses: gen.solar_hours_demand_by_month.map(v => v === null ? 'no_data' : 'complete'),
@@ -303,12 +303,45 @@ STORY_SCRIPT_BODY: Final[str] = """
             `;
         }
 
+        function renderLegendSwatchSvg(series, sIdx) {
+            const shape = STORY_DATA.shapes[sIdx % STORY_DATA.shapes.length];
+            const dash = series.forceDash || STORY_DATA.dashes[sIdx % STORY_DATA.dashes.length];
+            const dashAttr = dash ? ` stroke-dasharray="${dash}"` : '';
+            const marker = markerPath(shape, 12, 6, 3.2) + ` fill="${series.color}"/>`;
+            return `<svg class="legend-svg-swatch" width="24" height="12" viewBox="0 0 24 12" aria-hidden="true"><line x1="1" y1="6" x2="23" y2="6" stroke="${series.color}" stroke-width="2.6"${dashAttr}/>${marker}</svg>`;
+        }
+
+        function renderAccessibleDataTable(containerId, seriesList, valueFormatter) {
+            const wrap = document.getElementById(containerId);
+            if (!wrap) return;
+            if (!seriesList || seriesList.length === 0) {
+                wrap.innerHTML = '';
+                return;
+            }
+            const t = I18N[currentLang] || I18N.en;
+            const headCols = seriesList.map(s => `<th scope="col" class="num">${escapeHtml(s.label)}</th>`).join('');
+            const rows = [];
+            for (let mIdx = 0; mIdx < 12; mIdx++) {
+                const mCode = String(mIdx + 1).padStart(2, '0');
+                const mFull = (t.months_full && t.months_full[mCode]) || mCode;
+                const cells = seriesList.map(s => {
+                    const v = s.values ? s.values[mIdx] : null;
+                    const st = s.statuses ? s.statuses[mIdx] : 'no_data';
+                    if (v === null || v === undefined) return `<td class="num muted">—</td>`;
+                    const suffix = st === 'incomplete' ? ` <span class="muted">${escapeHtml(t.tip_inc_badge || '[Inc]')}</span>` : '';
+                    return `<td class="num">${escapeHtml(valueFormatter(Number(v)))}${suffix}</td>`;
+                }).join('');
+                rows.push(`<tr><th scope="row">${escapeHtml(mFull)}</th>${cells}</tr>`);
+            }
+            wrap.innerHTML = `<table><thead><tr><th scope="col">${escapeHtml(t.tbl_col_month || 'Month')}</th>${headCols}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+        }
+
         function renderChartLegend(containerId, seriesList) {
             const box = document.getElementById(containerId);
             if (!box) return;
             const t = I18N[currentLang] || I18N.en;
-            const items = seriesList.map(s =>
-                `<span class="legend-item"><span class="legend-swatch" style="background:${s.color};"></span>${escapeHtml(s.label)}</span>`
+            const items = seriesList.map((s, sIdx) =>
+                `<span class="legend-item">${renderLegendSwatchSvg(s, sIdx)}${escapeHtml(s.label)}</span>`
             );
             items.push(`<span class="legend-item">● ${escapeHtml(t.legend_complete)}</span>`);
             items.push(`<span class="legend-item">◌ ${escapeHtml(t.legend_incomplete)}</span>`);
@@ -353,6 +386,7 @@ STORY_SCRIPT_BODY: Final[str] = """
             renderLineChartSvg('consumption-chart-svg', series, { chartType: 'cons' });
             renderChartLegend('cons-chart-legend', series);
             renderSeriesStats('cons-chart-stats', series, false);
+            renderAccessibleDataTable('cons-data-table-wrap', series, v => fmtKwh(v));
         }
 
         function renderGenerationControls() {
@@ -473,6 +507,7 @@ STORY_SCRIPT_BODY: Final[str] = """
             renderSeriesStats('gen-chart-stats', series, true);
             updateGenDynamicInsight(series);
             renderGenImpactStrip(series);
+            renderAccessibleDataTable('gen-data-table-wrap', series, v => fmtKwh(v));
         }
 
         function jumpToCupsConsumption(cupsId) {
@@ -652,8 +687,9 @@ STORY_SCRIPT_BODY: Final[str] = """
                 const st = stats[mIdx] || 'no_data';
                 const tipPayload = escapeHtml(JSON.stringify({ mIdx: mIdx, mCode: mCode }));
 
-                parts.push(`<g class="chart-col" tabindex="0" data-weather-tip="${tipPayload}" onmouseenter="showWeatherTooltip(event, this)" onfocus="showWeatherTooltip(event, this)" onmouseleave="hideTooltip()" onblur="hideTooltip()">`);
+                parts.push(`<g class="chart-col" tabindex="0" data-month-idx="${mIdx}" data-weather-tip="${tipPayload}" onmouseenter="showWeatherTooltip(event, this);syncCrosshair(${mIdx})" onfocus="showWeatherTooltip(event, this);syncCrosshair(${mIdx})" onmouseleave="hideTooltip();clearCrosshair()" onblur="hideTooltip();clearCrosshair()">`);
                 parts.push(`<rect x="${(cx - slotW / 2).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${chartH}" class="hover-bg"/>`);
+                parts.push(`<line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${padT + chartH}" class="crosshair-line"/>`);
 
                 if (st !== 'no_data') {
                     const vals = [
@@ -759,7 +795,7 @@ STORY_SCRIPT_BODY: Final[str] = """
 
             seriesList.forEach((s, sIdx) => {
                 const shape = STORY_DATA.shapes[sIdx % STORY_DATA.shapes.length];
-                const baseDash = isHc ? STORY_DATA.dashes[sIdx % STORY_DATA.dashes.length] : '';
+                const baseDash = STORY_DATA.dashes[sIdx % STORY_DATA.dashes.length];
                 const vals = s.values || [];
                 const stats = s.statuses || [];
 
@@ -792,7 +828,7 @@ STORY_SCRIPT_BODY: Final[str] = """
                 const mShort = (t.months && t.months[mCode]) || mCode;
                 const cx = xOf(mIdx);
                 const tipPayload = escapeHtml(JSON.stringify({ mIdx: mIdx, mCode: mCode }));
-                parts.push(`<g class="chart-col" tabindex="0" data-weather-tip="${tipPayload}" onmouseenter="showWeatherTooltip(event, this)" onfocus="showWeatherTooltip(event, this)" onmouseleave="hideTooltip()" onblur="hideTooltip()">`);
+                parts.push(`<g class="chart-col" tabindex="0" data-month-idx="${mIdx}" data-weather-tip="${tipPayload}" onmouseenter="showWeatherTooltip(event, this);syncCrosshair(${mIdx})" onfocus="showWeatherTooltip(event, this);syncCrosshair(${mIdx})" onmouseleave="hideTooltip();clearCrosshair()" onblur="hideTooltip();clearCrosshair()">`);
                 parts.push(`<rect x="${(cx - slotW / 2).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${chartH}" class="hover-bg"/>`);
                 parts.push(`<line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${padT + chartH}" class="crosshair-line"/>`);
                 parts.push(`<text x="${cx.toFixed(1)}" y="${height - padB + 22}" text-anchor="middle" class="x-label" data-month="${mCode}">${escapeHtml(mShort)}</text>`);
@@ -818,8 +854,8 @@ STORY_SCRIPT_BODY: Final[str] = """
                 ].join('');
                 return;
             }
-            const items = seriesList.map(s =>
-                `<span class="legend-item"><span class="legend-swatch" style="background:${s.color};"></span>${escapeHtml(s.label)}</span>`
+            const items = seriesList.map((s, sIdx) =>
+                `<span class="legend-item">${renderLegendSwatchSvg(s, sIdx)}${escapeHtml(s.label)}</span>`
             );
             if (weatherMetric === 'temp' && seriesList.length === 1) {
                 items.push(`<span class="legend-item"><span class="legend-bar-swatch" style="background:${seriesList[0].color};opacity:0.25;"></span>${escapeHtml(t.weather_band_note)}</span>`);
@@ -1065,6 +1101,10 @@ STORY_SCRIPT_BODY: Final[str] = """
             renderWeatherStats(series);
             updateWeatherDynamicInsight(series);
             renderWeatherInsights(series);
+            const weatherFmt = weatherMetric === 'temp'
+                ? v => `${v.toFixed(1)} °C`
+                : v => `${v.toFixed(0)}%`;
+            renderAccessibleDataTable('weather-data-table-wrap', series, weatherFmt);
         }
 
         function setWeatherMetric(metric) {
@@ -1242,9 +1282,68 @@ STORY_SCRIPT_BODY: Final[str] = """
             placeTooltip(evt, tip);
         }
 
+        function syncCrosshair(mIdx) {
+            clearCrosshair();
+            if (mIdx === null || mIdx === undefined) return;
+            document.querySelectorAll(`.chart-col[data-month-idx="${Number(mIdx)}"]`).forEach(el => {
+                el.classList.add('is-synced-hover');
+            });
+        }
+
+        function clearCrosshair() {
+            document.querySelectorAll('.chart-col.is-synced-hover').forEach(el => {
+                el.classList.remove('is-synced-hover');
+            });
+        }
+
         function hideTooltip() {
             const tip = document.getElementById('tooltip');
             if (tip) tip.style.display = 'none';
+        }
+
+        function initKeyboardA11y() {
+            document.addEventListener('keydown', evt => {
+                if (evt.key === 'Escape') {
+                    hideTooltip();
+                    clearCrosshair();
+                    return;
+                }
+                const target = evt.target;
+                if (!target) return;
+                if (evt.key === 'ArrowRight' || evt.key === 'ArrowLeft' || evt.key === 'Home' || evt.key === 'End') {
+                    const tablist = target.closest && target.closest('[role="tablist"]');
+                    if (tablist) {
+                        const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+                        const idx = tabs.indexOf(target);
+                        if (idx >= 0 && tabs.length > 0) {
+                            evt.preventDefault();
+                            let nextIdx = idx;
+                            if (evt.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+                            else if (evt.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+                            else if (evt.key === 'Home') nextIdx = 0;
+                            else if (evt.key === 'End') nextIdx = tabs.length - 1;
+                            tabs[nextIdx].focus();
+                            tabs[nextIdx].click();
+                            return;
+                        }
+                    }
+                    const col = target.closest && target.closest('.chart-col');
+                    const svg = col && col.closest ? col.closest('svg.chart-svg') : null;
+                    if (col && svg) {
+                        const cols = Array.from(svg.querySelectorAll('.chart-col[tabindex]'));
+                        const idx = cols.indexOf(col);
+                        if (idx >= 0 && cols.length > 0) {
+                            evt.preventDefault();
+                            let nextIdx = idx;
+                            if (evt.key === 'ArrowRight') nextIdx = Math.min(cols.length - 1, idx + 1);
+                            else if (evt.key === 'ArrowLeft') nextIdx = Math.max(0, idx - 1);
+                            else if (evt.key === 'Home') nextIdx = 0;
+                            else if (evt.key === 'End') nextIdx = cols.length - 1;
+                            cols[nextIdx].focus();
+                        }
+                    }
+                }
+            });
         }
 
         function updateDynamicNarrative() {
@@ -1294,6 +1393,62 @@ STORY_SCRIPT_BODY: Final[str] = """
                 } else {
                     prevImp.style.display = 'none';
                 }
+            }
+
+            const exec1 = document.getElementById('exec-card1-body');
+            if (exec1 && PREVISION_CTX && t.exec_card1_tpl) {
+                exec1.innerHTML = t.exec_card1_tpl
+                    .replace('{sc_kwh}', escapeHtml(fmtKwh(Number(PREVISION_CTX.hourly_sc_kwh || 0))))
+                    .replace('{sc_rate}', fmtNum(Number(PREVISION_CTX.hourly_sc_rate || 0), 1))
+                    .replace('{base_kwh}', escapeHtml(fmtKwh(Number(PREVISION_CTX.single_sc_kwh || 0))))
+                    .replace('{gain_kwh}', escapeHtml(fmtKwh(Number(PREVISION_CTX.gain_total_kwh || 0))))
+                    .replace('{gain_pct}', fmtNum(Number(PREVISION_CTX.gain_total_pct || 0), 1));
+            }
+            const exec2 = document.getElementById('exec-card2-body');
+            if (exec2 && STORY_DATA.cups && STORY_DATA.cups.length) {
+                const lead = STORY_DATA.cups[0];
+                const leadUse = escapeHtml(lead.use || lead.cups);
+                const leadPct = fmtNum(Number(lead.consumption_share_pct || 0), 1);
+                if (SPOTLIGHT_META && SPOTLIGHT_META.has_both && t.exec_card2_spot_tpl) {
+                    exec2.innerHTML = t.exec_card2_spot_tpl
+                        .replace('{lead_use}', leadUse)
+                        .replace('{lead_pct}', leadPct)
+                        .replace('{mover_use}', escapeHtml(SPOTLIGHT_META.use || leadUse))
+                        .replace('{w}', escapeHtml(SPOTLIGHT_META.winter_pct || '0.0'))
+                        .replace('{s}', escapeHtml(SPOTLIGHT_META.summer_pct || '0.0'));
+                } else if (t.exec_card2_top_tpl) {
+                    exec2.innerHTML = t.exec_card2_top_tpl
+                        .replace('{lead_use}', leadUse)
+                        .replace('{lead_pct}', leadPct)
+                        .replace('{top_kwh}', escapeHtml(fmtKwh(Number(lead.annual_consumption_kwh || 0))));
+                }
+            }
+            const exec3 = document.getElementById('exec-card3-body');
+            if (exec3 && STORY_DATA.cups) {
+                const cCount = String(STORY_DATA.cups.length);
+                const recKwh = Number((STORY_DATA.consumption && STORY_DATA.consumption.recovered_kwh) || 0);
+                if (recKwh > 0 && t.exec_card3_rec_tpl) {
+                    exec3.innerHTML = t.exec_card3_rec_tpl
+                        .replace('{cups_count}', cCount)
+                        .replace('{rec_kwh}', escapeHtml(fmtKwh(recKwh)));
+                } else if (t.exec_card3_tpl) {
+                    exec3.innerHTML = t.exec_card3_tpl.replace('{cups_count}', cCount);
+                }
+            }
+            const trustComp = document.getElementById('trust-completeness-val');
+            if (trustComp) {
+                const incN = Number(trustComp.getAttribute('data-inc-count') || 0);
+                trustComp.textContent = incN > 0 ? t.trust_inc_tpl.replace('{inc}', String(incN)) : t.trust_all_complete;
+            }
+            const trustWeather = document.getElementById('trust-weather-val');
+            if (trustWeather) {
+                const hasW = trustWeather.getAttribute('data-has-weather') === 'true';
+                trustWeather.textContent = hasW ? t.trust_weather_ok : t.trust_weather_none;
+            }
+            const trustInt = document.getElementById('trust-integrity-val');
+            if (trustInt) {
+                const anomN = Number(trustInt.getAttribute('data-anom-hours') || 0);
+                trustInt.textContent = anomN > 0 ? t.trust_flagged_tpl.replace('{count}', String(anomN)) : t.trust_clean_status;
             }
         }
 
@@ -1345,10 +1500,10 @@ STORY_SCRIPT_BODY: Final[str] = """
 
             updateDynamicNarrative();
             const anomBody = document.getElementById('gen-telemetry-anomaly-body');
-            if (anomBody && STORY.generation && typeof STORY.generation.telemetry_anomaly_hours === 'number') {
+            if (anomBody && STORY_DATA.generation && typeof STORY_DATA.generation.telemetry_anomaly_hours === 'number') {
                 anomBody.textContent = I18N[lang].gen_telemetry_anomaly_body_tpl.replace(
                     '{count}',
-                    String(STORY.generation.telemetry_anomaly_hours)
+                    String(STORY_DATA.generation.telemetry_anomaly_hours)
                 );
             }
             renderConsumptionSection();
@@ -1446,16 +1601,17 @@ STORY_SCRIPT_BODY: Final[str] = """
 
             updateDynamicNarrative();
             const anomBody = document.getElementById('gen-telemetry-anomaly-body');
-            if (anomBody && STORY.generation && typeof STORY.generation.telemetry_anomaly_hours === 'number') {
-                anomBody.textContent = I18N[lang].gen_telemetry_anomaly_body_tpl.replace(
+            if (anomBody && STORY_DATA.generation && typeof STORY_DATA.generation.telemetry_anomaly_hours === 'number') {
+                anomBody.textContent = I18N[currentLang].gen_telemetry_anomaly_body_tpl.replace(
                     '{count}',
-                    String(STORY.generation.telemetry_anomaly_hours)
+                    String(STORY_DATA.generation.telemetry_anomaly_hours)
                 );
             }
             renderConsumptionSection();
             renderWeatherSection();
             renderGenerationSection();
             initScrollChrome();
+            initKeyboardA11y();
         })();
 """
 

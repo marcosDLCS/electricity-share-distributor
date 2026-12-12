@@ -1338,3 +1338,96 @@ def test_story_submodules_and_facade_parity() -> None:
     html_facade = html_report.generate_interactive_html_report(opt_result, summary, lang="en")
     html_modular = renderer.generate_story_html_report(opt_result, summary, lang="en")
     assert html_facade == html_modular
+
+
+def _wcag_contrast_ratio(hex_fg: str, hex_bg: str) -> float:
+    """Compute exact WCAG 2.1 relative-luminance contrast ratio between two #RRGGBB colors."""
+
+    def _luminance(hex_color: str) -> float:
+        raw = hex_color.lstrip("#")
+        channels = [int(raw[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
+        lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+    l1 = _luminance(hex_fg)
+    l2 = _luminance(hex_bg)
+    return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+
+
+def test_html_report_executive_takeaways_trust_strip_and_wcag_a11y() -> None:
+    """Verify DES-1 assembly narrative, WCAG 2.1 AA contrast, data tables, crosshairs, print & keyboard a11y."""
+    import re
+
+    from src.presentation.story.styles import STORY_CSS_STYLES
+
+    opt_result, summary = _create_mock_optimization_result()
+    opt_result.primary_cups = "ES0021000000000001AA"
+
+    for lang_code, expected_banner_lbl, expected_tbl_lbl in (
+        ("en", "Solar Sharing Uplift", "View accessible data table"),
+        ("es", "Ganancia por Reparto Solar", "Ver tabla de datos accesible"),
+    ):
+        html_doc = generate_interactive_html_report(opt_result, summary, lang=lang_code)
+        assert 'id="executive-takeaways"' in html_doc
+        assert html_doc.count("<article class='exec-card") == 3
+        assert expected_banner_lbl in html_doc
+        assert 'id="data-provenance-strip"' in html_doc
+        assert html_doc.index("</header>") < html_doc.index('id="executive-takeaways"')
+        assert html_doc.index('id="data-provenance-strip"') < html_doc.index('id="ch-supplies"')
+
+        for details_id in (
+            "cons-data-details",
+            "weather-data-details",
+            "gen-data-details",
+            "monthly-balance-details",
+        ):
+            assert details_id in html_doc
+        assert expected_tbl_lbl in html_doc
+
+        assert 'id="patDem"' in html_doc
+        assert 'id="patSc"' in html_doc
+        assert "renderLegendSwatchSvg" in html_doc
+        assert "syncCrosshair" in html_doc
+        assert "clearCrosshair" in html_doc
+        assert 'data-month-idx="4"' in html_doc
+        assert "initKeyboardA11y" in html_doc
+        assert "ArrowRight" in html_doc
+        assert "Escape" in html_doc
+        assert "STORY_DATA.generation" in html_doc
+        assert "STORY.generation" not in html_doc
+        assert "size: A4 portrait" in html_doc
+        assert "break-inside: avoid" in html_doc
+        assert "animation-duration: 0.01ms !important" in html_doc
+        assert "transition-duration: 0.01ms !important" in html_doc
+
+    root_block = STORY_CSS_STYLES.split('[data-theme="dark"]')[0]
+    dark_block = STORY_CSS_STYLES.split('[data-theme="dark"]')[1].split(
+        '[data-theme="high-contrast"]'
+    )[0]
+    hc_block = STORY_CSS_STYLES.split('[data-theme="high-contrast"]')[1]
+
+    token_re = re.compile(r"(--[a-z-]+):\s*(#[0-9a-fA-F]{6})\b")
+    light_tokens = dict(token_re.findall(root_block))
+    dark_tokens = dict(token_re.findall(dark_block))
+    hc_tokens = dict(token_re.findall(hc_block))
+
+    for fg_key in (
+        "--text-main",
+        "--text-muted",
+        "--text-dim",
+        "--accent-solar",
+        "--accent-demand",
+        "--accent-sc",
+        "--accent-purple",
+        "--accent-danger",
+    ):
+        for bg_hex in (light_tokens["--bg-surface"], light_tokens["--bg-subtle"]):
+            ratio = _wcag_contrast_ratio(light_tokens[fg_key], bg_hex)
+            assert ratio >= 4.5, f"Light {fg_key} ({light_tokens[fg_key]}) vs {bg_hex}: {ratio:.2f}"
+        for bg_hex in (dark_tokens["--bg-surface"], dark_tokens["--bg-subtle"]):
+            ratio = _wcag_contrast_ratio(dark_tokens[fg_key], bg_hex)
+            assert ratio >= 4.5, f"Dark {fg_key} ({dark_tokens[fg_key]}) vs {bg_hex}: {ratio:.2f}"
+
+    for fg_hex in ("#ffffff", "#f1f5f9", "#e2e8f0", "#ffd43b", "#38bdf8", "#4ade80", "#e879f9"):
+        ratio = _wcag_contrast_ratio(fg_hex, hc_tokens["--bg-surface"])
+        assert ratio >= 7.0, f"High-Contrast {fg_hex} vs #0a0a0a: {ratio:.2f}"

@@ -232,6 +232,7 @@ Ejemplo de configuración en `.input/cups/cups.json` (solo identificadores sint�
 esd calculate                 # Curado automático + limpiar .output/ + optimización + 8 entregables
 esd calculate --refresh       # Descarga meteorológica + recura forzada + cálculo
 esd calculate --curate-only   # Genera CSV y libros Excel estilizados en .curated/
+esd calculate --plain         # Salida ASCII pura en 80 cols (también NO_COLOR=1 / ESD_PLAIN=1)
 ```
 
 ### Paso 4: Limpiar Archivos Generados (`esd clean`)
@@ -246,7 +247,7 @@ esd clean [--force]
 
 | Nombre de Archivo | Formato | Comando de Origen y Utilidad Práctica |
 | :--- | :--- | :--- |
-| `*_esd_interactive_report.html` | HTML (Independiente) | `calculate`: Informe narrativo vecinal ES/EN accesible de 6 capítulos para CUPS comunitarios (`esd.csv` como fuente climática principal + CSV previos presolares), cabecera editorial limpia, tabla interactiva de CUPS activos en 4 columnas (`cups.json`, último año completo), gráficos de Consumo, Clima (Tipos de día por código WMO diurno `weather_code` + `is_day` y lecturas clima-energía) y Generación (`[Inc]`), esquema bifurcado de «falso cero», comparativa invierno-verano, leyenda del balance mensual, progresión en 4 pasos, equivalencias cotidianas y CO₂, glosario de 12 conceptos con enlaces localizados en nueva pestaña, temas claro/oscuro/alto contraste y ajuste tipográfico. |
+| `*_esd_interactive_report.html` | HTML (Independiente) | `calculate`: Informe narrativo vecinal ES/EN WCAG 2.1 AA listo para Junta de Propietarios (`esd.csv` + CSV presolares) con Banner Ejecutivo de 3 Puntos, Cinta de Trazabilidad y Salud de Telemetría, tabla interactiva de 4 columnas, gráficos SVG de Consumo, Clima (códigos WMO diurnos y lecturas clima-energía) y Generación con cursores sincronizados, tramas sin color y tablas `<details>` accesibles, esquema bifurcado de «falso cero», comparativa invierno-verano, progresión en 4 pasos, glosario de 12 términos, navegación por teclado (`Flechas`/`Esc`), maquetación de impresión A4 y temas claro/oscuro/alto contraste. |
 | `*_esd_monthly_shares.csv` | CSV (`;`) | `calculate`: Desglose mensual completo por CUPS: consumo, generación, porcentaje ($\beta_i$ %), kWh autoconsumidos, excedentes y demanda residual, ordenado por mes y `use`. |
 | `*_esd_monthly_shares_lite.csv` | CSV (`;`) | `calculate`: Matriz mensual compacta con porcentajes de reparto $\beta_i$ % (`cups`, `use` en eje Y frente a meses `01`..`12` en eje X). |
 | `*_esd_monthly_generation.csv` | CSV (`;`) | `calculate`: Resumen mensual de generación solar FV en todos los datos de generación disponibles (`year`, `month`, `period`, `generation_kwh`, `daily_avg_kwh`, `days_observed`, `days_in_month`, `hours_observed`, `complete_month`). |

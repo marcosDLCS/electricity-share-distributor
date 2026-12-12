@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -31,7 +32,7 @@ from src.config import (
 )
 from src.domain.exceptions import EsdError
 from src.i18n import t
-from src.presentation.console import console
+from src.presentation.console import configure_console, console, is_plain_mode, plain_sanitize
 from src.presentation.views.common import (
     render_cleanup_result,
     render_config_view,
@@ -86,6 +87,8 @@ def _cli_error_boundary() -> Iterator[None]:
         _handle_cli_error(err)
     except Exception as exc:
         _handle_cli_error(exc, unexpected=True)
+    finally:
+        configure_console(plain=None, no_color=None)
 
 
 def _resolve_workspace_context(
@@ -123,16 +126,33 @@ def _resolve_workspace_context(
     )
 
 
+def _plain_callback(value: bool) -> bool:
+    """Enable pure ASCII plain mode early when --plain is supplied before eager options."""
+    if value:
+        configure_console(plain=True)
+    return value
+
+
 def _version_callback(value: bool) -> None:
     """Display active CalVer application version when --version / -V is passed."""
     if value:
+        if "--plain" in sys.argv:
+            configure_console(plain=True)
         render_version(lang=get_language())
+        configure_console(plain=None, no_color=None)
         raise typer.Exit()
 
 
 @app.callback(invoke_without_command=True)
 def default_callback(
     ctx: typer.Context,
+    plain: bool = typer.Option(
+        False,
+        "--plain",
+        callback=_plain_callback,
+        is_eager=True,
+        help="Disable ANSI colors and use pure ASCII borders/tags (also via NO_COLOR / ESD_PLAIN).",
+    ),
     version: bool = typer.Option(
         False,
         "--version",
@@ -143,6 +163,7 @@ def default_callback(
     ),
 ) -> None:
     """Render formatted CLI help when no subcommand is passed."""
+    configure_console(plain=True if plain else None)
     if ctx.invoked_subcommand is None:
         render_help(lang=get_language())
 
@@ -158,8 +179,15 @@ def init_command(
         "--demo",
         help="Populate workspace with the GDPR-safe synthetic demo community.",
     ),
+    plain: bool = typer.Option(
+        False,
+        "--plain",
+        help="Render pure ASCII plain-text output without ANSI colors or emojis.",
+    ),
 ) -> None:
     """Initialize workspace dirs, clear .output, and save language and precision."""
+    if plain:
+        configure_console(plain=True)
     with _cli_error_boundary():
         cfg = load_config()
         was_already = is_initialized()
@@ -227,14 +255,22 @@ def init_command(
 def doctor_command(
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show all missing intervals."),
     lang: str | None = typer.Option(None, "--lang", "-l", help="Language override ('en'|'es')."),
+    plain: bool = typer.Option(
+        False,
+        "--plain",
+        help="Render pure ASCII plain-text output without ANSI colors or emojis.",
+    ),
 ) -> None:
     """Audit configured DATADIS, generation, and weather data for gaps and overlap."""
+    if plain:
+        configure_console(plain=True)
     with _cli_error_boundary():
         from src.presentation.views.doctor import render_doctor_report
         from src.services.doctor_service import DoctorRequest, DoctorService
 
         ctx = _resolve_workspace_context(lang=lang)
-        with console.status(f"[table.header]{t('status_doctor', lang=ctx.lang)}[/table.header]"):
+        status_msg = f"[table.header]{t('status_doctor', lang=ctx.lang)}[/table.header]"
+        if is_plain_mode():
             report = DoctorService.execute(
                 DoctorRequest(
                     consumption_dir=ctx.consumption_dir,
@@ -243,6 +279,16 @@ def doctor_command(
                     cups_config_path=ctx.cups_path,
                 )
             )
+        else:
+            with console.status(status_msg):
+                report = DoctorService.execute(
+                    DoctorRequest(
+                        consumption_dir=ctx.consumption_dir,
+                        generation_dir=ctx.generation_dir,
+                        weather_dir=ctx.weather_dir,
+                        cups_config_path=ctx.cups_path,
+                    )
+                )
         render_doctor_report(report, verbose=verbose, lang=ctx.lang)
         if not report.can_calculate:
             raise typer.Exit(code=1)
@@ -256,8 +302,15 @@ def calculate_command(
     curate_only: bool = typer.Option(
         False, "--curate-only", help="Build CSV & styled Excel datasets in .curated/ only."
     ),
+    plain: bool = typer.Option(
+        False,
+        "--plain",
+        help="Render pure ASCII plain-text output without ANSI colors or emojis.",
+    ),
 ) -> None:
     """Calculate optimal PV distribution coefficients (beta_i) and export deliverables."""
+    if plain:
+        configure_console(plain=True)
     with _cli_error_boundary():
         from src.optimization import OptimizationStrategy
         from src.presentation.views.matrix import render_coefficients_matrix_table
@@ -284,20 +337,23 @@ def calculate_command(
             lang=ctx.lang,
         )
 
-        initial_status = (
-            f"[table.header]{t('status_curating', lang=ctx.lang)}[/table.header]"
-            if curate_only
-            else f"[table.header][1/4][/table.header] [value.strong]{t('status_step_1', lang=ctx.lang)}[/value.strong]"
-        )
-        with console.status(initial_status) as status:
+        if is_plain_mode():
+            calc_result = CalculationService.execute(req)
+        else:
+            initial_status = (
+                f"[table.header]{t('status_curating', lang=ctx.lang)}[/table.header]"
+                if curate_only
+                else f"[table.header][1/4][/table.header] [value.strong]{t('status_step_1', lang=ctx.lang)}[/value.strong]"
+            )
+            with console.status(initial_status) as status:
 
-            def _update_step(step_idx: int, message: str) -> None:
-                if not curate_only:
-                    status.update(
-                        f"[table.header][{step_idx}/4][/table.header] [value.strong]{message}[/value.strong]"
-                    )
+                def _update_step(step_idx: int, message: str) -> None:
+                    if not curate_only:
+                        status.update(
+                            f"[table.header][{step_idx}/4][/table.header] [value.strong]{message}[/value.strong]"
+                        )
 
-            calc_result = CalculationService.execute(req, progress_callback=_update_step)
+                calc_result = CalculationService.execute(req, progress_callback=_update_step)
 
         if curate_only and calc_result.curation_result is not None:
             cur = calc_result.curation_result
@@ -410,7 +466,9 @@ def config_command(
 
         if modified:
             save_config(cfg)
-            console.print(f"[success]{t('msg_config_updated', lang=cfg.language)}[/success]")
+            console.print(
+                f"[success]{plain_sanitize(t('msg_config_updated', lang=cfg.language))}[/success]"
+            )
 
         render_config_view(cfg, lang=cfg.language)
 

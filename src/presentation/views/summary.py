@@ -4,12 +4,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from rich import box
 from rich.panel import Panel
 from rich.table import Table
 
 from src.i18n import get_month_name, t
-from src.presentation.console import console, format_kwh
+from src.presentation.console import (
+    console,
+    format_kwh,
+    get_box_style,
+    is_plain_mode,
+    plain_sanitize,
+)
 
 if TYPE_CHECKING:
     from src.ingestion.schema import IngestionSummary
@@ -55,13 +60,16 @@ def _resolve_peak_consumption_label(
 
 
 def _format_yoy_pct(pct: float, lower_is_better: bool) -> str:
-    """Format a YoY percentage change with semantic color polarity."""
+    """Format a YoY percentage change with semantic color polarity and directional indicator."""
     if abs(pct) < 0.05:
         return "[delta.neutral]0.0%[/delta.neutral]"
     sign = "+" if pct > 0.0 else ""
     is_good = (pct < 0.0) if lower_is_better else (pct > 0.0)
     token = "delta.saving" if is_good else "delta.increase"
-    return f"[{token}]{sign}{pct:.1f}%[/{token}]"
+    if is_plain_mode() or abs(pct) >= 1000.0:
+        return f"[{token}]{sign}{pct:.1f}%[/{token}]"
+    arrow = "▲ " if pct > 0.0 else "▼ "
+    return f"[{token}]{arrow}{sign}{pct:.1f}%[/{token}]"
 
 
 def render_community_summary(
@@ -82,18 +90,24 @@ def render_community_summary(
     kpi_grid.add_column(ratio=1)
     kpi_grid.add_column(ratio=1)
     kpi_grid.add_row(
-        f"[dimmed]🌞 {t('lbl_total_gen', lang=lang)}[/dimmed]\n"
-        f"[solar]{format_kwh(tot.total_generation_kwh)}[/solar]\n"
-        f"[dimmed]{t('lbl_solar_hours_gen', lang=lang)}: {format_kwh(solar_hours_gen)}[/dimmed]\n"
-        f"[dimmed]{t('lbl_total_surplus', lang=lang)}: {format_kwh(tot.total_surplus_kwh)}[/dimmed]",
-        f"[dimmed]⚡ {t('lbl_total_cons', lang=lang)}[/dimmed]\n"
-        f"[metric]{format_kwh(tot.total_consumption_kwh)}[/metric]\n"
-        f"[dimmed]{t('lbl_solar_hours_demand', lang=lang)}: {format_kwh(tot.solar_hours_consumption_kwh)}[/dimmed]\n"
-        f"[dimmed]{t('col_cov_rate', lang=lang)}: {tot.solar_coverage_rate:.1f}%[/dimmed]",
-        f"[dimmed]🏆 {t('lbl_total_sc', lang=lang)}[/dimmed]\n"
-        f"[success]{format_kwh(tot.total_self_consumed_kwh)}[/success]\n"
-        f"[dimmed]{t('col_sc_rate', lang=lang)}: {tot.self_consumption_rate:.1f}%[/dimmed]\n"
-        f"[dimmed]{t('lbl_solar_hours_cov', lang=lang)}: {tot.solar_hours_coverage_rate:.1f}%[/dimmed]",
+        plain_sanitize(
+            f"[dimmed]🌞 {t('lbl_total_gen', lang=lang)}[/dimmed]\n"
+            f"[solar]{format_kwh(tot.total_generation_kwh)}[/solar]\n"
+            f"[dimmed]{t('lbl_solar_hours_gen', lang=lang)}: {format_kwh(solar_hours_gen)}[/dimmed]\n"
+            f"[dimmed]{t('lbl_total_surplus', lang=lang)}: {format_kwh(tot.total_surplus_kwh)}[/dimmed]"
+        ),
+        plain_sanitize(
+            f"[dimmed]⚡ {t('lbl_total_cons', lang=lang)}[/dimmed]\n"
+            f"[metric]{format_kwh(tot.total_consumption_kwh)}[/metric]\n"
+            f"[dimmed]{t('lbl_solar_hours_demand', lang=lang)}: {format_kwh(tot.solar_hours_consumption_kwh)}[/dimmed]\n"
+            f"[dimmed]{t('col_cov_rate', lang=lang)}: {tot.solar_coverage_rate:.1f}%[/dimmed]"
+        ),
+        plain_sanitize(
+            f"[dimmed]🏆 {t('lbl_total_sc', lang=lang)}[/dimmed]\n"
+            f"[success]{format_kwh(tot.total_self_consumed_kwh)}[/success]\n"
+            f"[dimmed]{t('col_sc_rate', lang=lang)}: {tot.self_consumption_rate:.1f}%[/dimmed]\n"
+            f"[dimmed]{t('lbl_solar_hours_cov', lang=lang)}: {tot.solar_hours_coverage_rate:.1f}%[/dimmed]"
+        ),
     )
 
     bylaw_str = ""
@@ -104,16 +118,19 @@ def render_community_summary(
         if opt_result.constraints.max_share is not None:
             parts.append(f"Max: {opt_result.constraints.max_share * 100:.1f}%")
         if parts:
-            bylaw_str = f" [dimmed]•[/dimmed] [heatmap.mid]{' | '.join(parts)}[/heatmap.mid]"
+            bylaw_str = plain_sanitize(
+                f" [dimmed]•[/dimmed] [heatmap.mid]{' | '.join(parts)}[/heatmap.mid]"
+            )
 
     peak_str = _resolve_peak_consumption_label(opt_result, story_context, lang)
 
     meta_grid = Table.grid(expand=True, padding=(0, 2))
     meta_grid.add_column(ratio=1)
     meta_grid.add_column(ratio=1)
+    arrow_sep = "->" if is_plain_mode() else "➔"
     meta_grid.add_row(
         f"[dimmed]{t('lbl_supply_points', lang=lang)}:[/dimmed] [success]{summary.cups_count} CUPS[/success]{bylaw_str}",
-        f"[dimmed]{t('lbl_date_range', lang=lang)}:[/dimmed] [value]{summary.start_time[:10]} ➔ {summary.end_time[:10]}[/value]",
+        f"[dimmed]{t('lbl_date_range', lang=lang)}:[/dimmed] [value]{summary.start_time[:10]} {arrow_sep} {summary.end_time[:10]}[/value]",
     )
     meta_grid.add_row(
         f"[dimmed]{t('lbl_peak_month', lang=lang)}:[/dimmed] [highlight]{peak_str}[/highlight]",
@@ -130,9 +147,9 @@ def render_community_summary(
     console.print(
         Panel(
             container,
-            title=f"[panel.title]{t('title_community_summary', lang=lang)}[/panel.title]",
+            title=f"[panel.title]{plain_sanitize(t('title_community_summary', lang=lang))}[/panel.title]",
             border_style="panel.border",
-            box=box.ROUNDED,
+            box=get_box_style(),
             padding=(1, 2),
         )
     )
@@ -154,8 +171,8 @@ def render_monthly_yoy_table(
     year_col_width = 18 if len(display_years) == 2 else 39
 
     table = Table(
-        title=f"[title]{title}[/title]",
-        box=box.ROUNDED,
+        title=f"[title]{plain_sanitize(title)}[/title]",
+        box=get_box_style(),
         header_style="table.header",
         border_style="panel.border",
         padding=(0, 1),
