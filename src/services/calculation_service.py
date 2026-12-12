@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from src.config import DEFAULT_WEATHER_DIR
+from src.config import DEFAULT_WEATHER_DIR, clear_output_directory
 from src.curation.curator import DataCurator, dataframe_to_aligned_dataset, read_curated_csv
 from src.domain.models import BylawConstraints
 from src.i18n import t
@@ -316,6 +316,7 @@ class CalculationService:
             weather_df=weather_df,
         )
 
+        clear_output_directory(request.output_dir)
         exporter = ReportExporter(output_dir=request.output_dir)
         exported_paths = exporter.export_all(
             opt_result,

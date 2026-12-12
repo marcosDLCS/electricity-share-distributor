@@ -140,6 +140,64 @@ def test_calculation_service_progress_callback(tmp_path: Path) -> None:
     assert all(len(msg) > 0 for _, msg in steps_called)
 
 
+def test_calculation_service_clears_output_dir_on_full_run_only(tmp_path: Path) -> None:
+    """Verify full CalculationService runs clear stale output files while --curate-only leaves them."""
+    curated_dir = tmp_path / "curated"
+    output_dir = tmp_path / "output"
+    curated_dir.mkdir()
+    output_dir.mkdir()
+
+    c1 = "ES0021000000000001AA"
+    c2 = "ES0021000000000002BB"
+    esd_csv = curated_dir / "esd.csv"
+    esd_csv.write_text(
+        "\n".join(
+            [
+                "timestamp;year;month;day;hour;day_of_week;is_weekend;cups_id;use;consumption;community_demand;generation;self_consumption;exported_energy;imported_energy;temperature;cloud_cover",
+                f"2026-05-01 12:00:00;2026;5;1;12;Friday;False;{c1};Aerotermia;6,0;8,0;10,0;6,0;4,0;0,0;22,0;10",
+                f"2026-05-01 12:00:00;2026;5;1;12;Friday;False;{c2};Garaje;2,0;8,0;10,0;0,0;0,0;0,0;22,0;10",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    (output_dir / "old_report.csv").write_text("stale", encoding="utf-8")
+    (output_dir / "stale.html").write_text("stale", encoding="utf-8")
+    (output_dir / ".gitkeep").write_text("", encoding="utf-8")
+    charts_dir = output_dir / "charts"
+    charts_dir.mkdir()
+    (charts_dir / "old.svg").write_text("<svg/>", encoding="utf-8")
+
+    req_full = CalculationRequest(
+        consumption_dir=tmp_path / "missing_cons",
+        generation_dir=tmp_path / "missing_gen",
+        curated_dir=esd_csv,
+        output_dir=output_dir,
+        strategy=OptimizationStrategy.OPTIMAL,
+    )
+    res_full = CalculationService.execute(req_full)
+    assert len(res_full.exported_paths) == 8
+    assert not (output_dir / "old_report.csv").exists()
+    assert not (output_dir / "stale.html").exists()
+    assert not (output_dir / "charts").exists()
+    assert (output_dir / ".gitkeep").exists()
+    non_hidden = [p for p in output_dir.iterdir() if not p.name.startswith(".")]
+    assert len(non_hidden) == 8
+
+    sentinel = output_dir / "keep_during_curate.txt"
+    sentinel.write_text("preserve", encoding="utf-8")
+    req_curate = CalculationRequest(
+        consumption_dir=Path(".input/consumption"),
+        generation_dir=Path(".input/generation"),
+        curated_dir=tmp_path / "curated_only_out",
+        output_dir=output_dir,
+        cups_config_path=Path(".input/cups/cups.json"),
+        curate_only=True,
+    )
+    CalculationService.execute(req_curate)
+    assert sentinel.exists()
+
+
 def test_weather_service_coordinate_resolution_priority(tmp_path: Path) -> None:
     """Verify coordinate fallback resolution priority: CLI -> cups.json -> AppConfig."""
     cups_file = tmp_path / "cups.json"

@@ -167,6 +167,31 @@ def test_cli_calculate_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert html_files[0].name.endswith("_esd_interactive_report.html")
 
 
+def test_cli_calculate_clears_stale_output_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ensure 'esd calculate' clears stale files in .output while preserving .gitkeep."""
+    from src.config import AppConfig
+
+    out_dir = tmp_path / "out_clean"
+    out_dir.mkdir()
+    (out_dir / ".gitkeep").write_text("", encoding="utf-8")
+    (out_dir / "stale_summary.md").write_text("old", encoding="utf-8")
+    (out_dir / "old_dir").mkdir()
+    (out_dir / "old_dir" / "stale.svg").write_text("<svg/>", encoding="utf-8")
+
+    cfg = AppConfig(output_dir=str(out_dir), language="en", share_precision=0)
+    monkeypatch.setattr("src.cli.load_config", lambda: cfg)
+
+    result = runner.invoke(app, ["calculate"])
+    assert result.exit_code == 0
+    assert (out_dir / ".gitkeep").exists()
+    assert not (out_dir / "stale_summary.md").exists()
+    assert not (out_dir / "old_dir").exists()
+    non_hidden = [p for p in out_dir.iterdir() if not p.name.startswith(".")]
+    assert len(non_hidden) == 8
+
+
 def test_cli_calculate_rejects_modifiers() -> None:
     """Ensure 'esd calculate' does not accept any command-line modifiers."""
     for flag_args in [
