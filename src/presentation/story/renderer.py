@@ -17,7 +17,7 @@ from src.presentation.story.charts import (
 )
 from src.presentation.story.i18n import build_story_i18n
 from src.presentation.story.scripts import render_story_script
-from src.presentation.story.styles import STORY_CSS_STYLES
+from src.presentation.story.styles import STORY_CSS_STYLES, STORY_FAVICON_DATA_URI
 from src.presentation.story_data import (
     StoryReportContext,
     build_story_context,
@@ -168,6 +168,7 @@ def generate_story_html_report(
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{escape(ui["doc_title"])}</title>
+    <link rel="icon" type="image/svg+xml" href="{STORY_FAVICON_DATA_URI}">
     <style>{STORY_CSS_STYLES}</style>
 </head>
 <body>

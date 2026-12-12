@@ -1,8 +1,56 @@
-"""CSS themes, print pagination, and layout styles for the HTML storytelling report."""
+"""CSS themes, SVG favicon, print pagination, and layout styles for the HTML storytelling report."""
 
 from __future__ import annotations
 
 from typing import Final
+from urllib.parse import quote
+
+STORY_FAVICON_SVG: Final[str] = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    "<defs>"
+    '<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">'
+    '<stop offset="0%" stop-color="#0f172a"/>'
+    '<stop offset="100%" stop-color="#065f46"/>'
+    "</linearGradient>"
+    '<radialGradient id="glow" cx="50%" cy="38%" r="36%">'
+    '<stop offset="0%" stop-color="#fbbf24" stop-opacity="0.45"/>'
+    '<stop offset="100%" stop-color="#fbbf24" stop-opacity="0"/>'
+    "</radialGradient>"
+    '<linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">'
+    '<stop offset="0%" stop-color="#fef08a"/>'
+    '<stop offset="65%" stop-color="#f59e0b"/>'
+    '<stop offset="100%" stop-color="#d97706"/>'
+    "</linearGradient>"
+    "</defs>"
+    '<rect width="64" height="64" rx="16" fill="url(#bg)"/>'
+    '<rect x="1.5" y="1.5" width="61" height="61" rx="14.5" fill="none" '
+    'stroke="#34d399" stroke-opacity="0.32" stroke-width="1.5"/>'
+    '<circle cx="32" cy="24" r="21" fill="url(#glow)"/>'
+    '<g stroke="#fcd34d" stroke-width="2.8" stroke-linecap="round">'
+    '<line x1="32" y1="6.5" x2="32" y2="10.5"/>'
+    '<line x1="18.5" y1="10.5" x2="21.5" y2="13.5"/>'
+    '<line x1="45.5" y1="10.5" x2="42.5" y2="13.5"/>'
+    '<line x1="11.5" y1="21.5" x2="15.5" y2="22.5"/>'
+    '<line x1="52.5" y1="21.5" x2="48.5" y2="22.5"/>'
+    "</g>"
+    '<circle cx="32" cy="24.5" r="9.5" fill="url(#sun)"/>'
+    '<path d="M11 40 L32 25.5 L53 40 L49 40 L49 52 '
+    'Q49 55.5 45.5 55.5 L18.5 55.5 Q15 55.5 15 52 L15 40 Z" fill="#0b1f2a"/>'
+    '<path d="M10 40 L32 25 L54 40" fill="none" stroke="#f8fafc" '
+    'stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>'
+    '<g stroke="#a7f3d0" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.88">'
+    '<line x1="32" y1="36.5" x2="21.5" y2="48"/>'
+    '<line x1="32" y1="36.5" x2="32" y2="48"/>'
+    '<line x1="32" y1="36.5" x2="42.5" y2="48"/>'
+    "</g>"
+    '<circle cx="32" cy="36.5" r="2.8" fill="#fde047"/>'
+    '<circle cx="21.5" cy="48" r="3.7" fill="#38bdf8"/>'
+    '<circle cx="32" cy="48" r="4.1" fill="#34d399"/>'
+    '<circle cx="42.5" cy="48" r="3.7" fill="#fbbf24"/>'
+    "</svg>"
+)
+
+STORY_FAVICON_DATA_URI: Final[str] = "data:image/svg+xml," + quote(STORY_FAVICON_SVG, safe="")
 
 STORY_CSS_STYLES: Final[str] = """
         :root {

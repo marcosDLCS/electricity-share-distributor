@@ -114,10 +114,17 @@ def test_generate_interactive_html_report_structure() -> None:
     assert "<html" in html_en
     assert "</html>" in html_en
 
-    # Offline asset & external link checks: zero external scripts/stylesheets, only glossary links open new tabs
+    # Offline asset & external link checks: zero external scripts/stylesheets, only inline SVG favicon & glossary links
     assert '<script src="http' not in html_en
     assert '<script src="//' not in html_en
-    assert "<link " not in html_en
+    link_tags = re.findall(r"<link\b[^>]*>", html_en)
+    assert len(link_tags) == 1
+    favicon_tag = link_tags[0]
+    assert 'rel="icon"' in favicon_tag
+    assert 'type="image/svg+xml"' in favicon_tag
+    assert 'href="data:image/svg+xml,' in favicon_tag
+    assert "http://" not in favicon_tag and "https://" not in favicon_tag
+    assert "stylesheet" not in favicon_tag.lower()
     external_links = re.findall(r"<a\b[^>]*href=\"https?://[^\"]+\"[^>]*>", html_en)
     assert len(external_links) == 12
     assert all(
@@ -1460,3 +1467,20 @@ def test_html_report_impact_chapter_no_hero_pills_and_wcag_a11y() -> None:
     for fg_hex in ("#ffffff", "#f1f5f9", "#e2e8f0", "#ffd43b", "#38bdf8", "#4ade80", "#e879f9"):
         ratio = _wcag_contrast_ratio(fg_hex, hc_tokens["--bg-surface"])
         assert ratio >= 7.0, f"High-Contrast {fg_hex} vs #0a0a0a: {ratio:.2f}"
+
+
+def test_story_favicon_svg_is_valid_offline_vector() -> None:
+    """Verify inline SVG favicon parses cleanly as valid XML and encodes cleanly into a data URI."""
+    import xml.etree.ElementTree as ET
+    from urllib.parse import unquote
+
+    from src.presentation.story.styles import STORY_FAVICON_DATA_URI, STORY_FAVICON_SVG
+
+    root = ET.fromstring(STORY_FAVICON_SVG)
+    assert root.tag.endswith("svg")
+    assert root.attrib.get("viewBox") == "0 0 64 64"
+
+    assert STORY_FAVICON_DATA_URI.startswith("data:image/svg+xml,")
+    encoded_body = STORY_FAVICON_DATA_URI.removeprefix("data:image/svg+xml,")
+    assert not any(ch in encoded_body for ch in ("#", "<", ">", '"'))
+    assert unquote(encoded_body) == STORY_FAVICON_SVG
