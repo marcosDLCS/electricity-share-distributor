@@ -169,15 +169,12 @@ def render_monthly_yoy_table(
     table.add_column(t("col_yoy_var", lang=lang), justify="right", width=10, no_wrap=True)
 
     has_incomplete = False
-    comparable_months_count = 0
-    all_months_comparable = True
 
     for m_idx in range(12):
         month_num = m_idx + 1
         m_label = get_month_name(month_num, lang=lang, short=False)
         year_cells: list[str] = []
         month_complete = True
-        month_all_empty = True
 
         for yr in display_years:
             yr_series = series_by_year[yr]
@@ -188,17 +185,10 @@ def render_monthly_yoy_table(
                 month_complete = False
             elif status == "incomplete":
                 has_incomplete = True
-                month_all_empty = False
                 year_cells.append(f"[warning]{val:,.1f} kWh*[/warning]")
                 month_complete = False
             else:
-                month_all_empty = False
                 year_cells.append(f"{val:,.1f} kWh")
-
-        if month_complete:
-            comparable_months_count += 1
-        elif not month_all_empty:
-            all_months_comparable = False
 
         if len(display_years) == 2 and month_complete:
             prev_val = series_by_year[display_years[0]].values[m_idx]
@@ -216,23 +206,21 @@ def render_monthly_yoy_table(
     table.add_section()
     total_label = t("lbl_total", lang=lang)
     total_vals: list[float] = []
+    year_has_data: list[bool] = []
     total_cells: list[str] = []
     for yr in display_years:
         non_null = [v for v in series_by_year[yr].values if v is not None]
         if non_null:
             tot_val = sum(non_null)
             total_vals.append(tot_val)
+            year_has_data.append(True)
             total_cells.append(f"[value.strong]{tot_val:,.1f} kWh[/value.strong]")
         else:
             total_vals.append(0.0)
+            year_has_data.append(False)
             total_cells.append("[dimmed]-[/dimmed]")
 
-    if (
-        len(display_years) == 2
-        and all_months_comparable
-        and comparable_months_count > 0
-        and total_vals[0] > 0.0
-    ):
+    if len(display_years) == 2 and year_has_data[0] and year_has_data[1] and total_vals[0] > 0.0:
         tot_pct = ((total_vals[1] - total_vals[0]) / total_vals[0]) * 100.0
         tot_pct_cell = _format_yoy_pct(tot_pct, lower_is_better=lower_is_better)
     else:

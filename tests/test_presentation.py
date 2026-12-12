@@ -532,9 +532,10 @@ def test_render_monthly_yoy_tables_and_edge_cases(monkeypatch: pytest.MonkeyPatc
     assert "400.0 kWh*" in out_en
     assert "* Incomplete month (excluded from %)" in out_en
     assert "Total (" not in out_en
-    # Plain column sums across all months (including incomplete March): 1,800.0 and 1,400.0 kWh
+    # Plain column sums across all months (including incomplete March): 1,800.0 vs 1,400.0 kWh -> -22.2%
     assert "1,800.0 kWh" in out_en
     assert "1,400.0 kWh" in out_en
+    assert "-22.2%" in out_en
 
     # Strictly comparable complete series across both years computes Total Var %
     buf.truncate(0)
