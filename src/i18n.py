@@ -1,6 +1,6 @@
 """Internationalization (i18n) module supporting English and Spanish localization for esd.
 
-Organized into structured domain namespaces (app, cli, status, doctor, curate, weather, tables, export, analytics)
+Organized into structured domain namespaces (app, cli, status, doctor, curate, weather, tables, export)
 with dot-notation and legacy flat key access and guaranteed EN/ES parity.
 """
 
@@ -23,7 +23,6 @@ class I18nNamespace(StrEnum):
     WEATHER = "weather"
     TABLES = "tables"
     EXPORT = "export"
-    ANALYTICS = "analytics"
 
 
 STRUCTURED_TRANSLATIONS: dict[str, dict[str, dict[str, str]]] = {
@@ -32,7 +31,7 @@ STRUCTURED_TRANSLATIONS: dict[str, dict[str, dict[str, str]]] = {
             "app_subtitle": "Unified Community Energy Analytics & Collective PV Optimization CLI",
             "app_title": "☀️ ELECTRICITY SHARE DISTRIBUTOR (esd)",
             "overview_heading": "OVERVIEW",
-            "overview_text": "Unified platform for residential community consumption analytics and collective PV\nallocation under RD 244/2019 & Orden TED/1247/2021. Runs consumption-only fair-share\nsummaries and multi-year comparisons, or optimizes β_i coefficients with PV generation.",
+            "overview_text": "Unified platform for residential community consumption analytics and collective PV\nallocation under RD 244/2019 & Orden TED/1247/2021. Audits input data health and\ncomputes optimal monthly, fortnight, and hourly β_i coefficients plus interactive reports.",
         },
         "cli": {
             "available_commands": "AVAILABLE COMMANDS",
@@ -40,23 +39,20 @@ STRUCTURED_TRANSLATIONS: dict[str, dict[str, dict[str, str]]] = {
             "cleanup_aborted": "Cleanup aborted by user.",
             "cmd_calculate_desc": "Calculate optimal monthly, fortnight, and hourly shares (supports --refresh and --curate-only).",
             "cmd_clean_desc": "Remove generated data from .output, .curated, and .input/weather directories.",
-            "cmd_compare_desc": "Compare consumption and variations across multiple years with apples-to-apples completeness.",
             "cmd_config_desc": "Inspect or update persistent application configuration and directory paths.",
             "cmd_desc": "Description",
             "cmd_doctor_desc": "Audit input files to detect gaps, missing hourly intervals, and data inconsistencies.",
             "cmd_init_desc": "Initialize application directories, configure language preference, and persist settings.",
             "cmd_name": "Command",
-            "cmd_summary_desc": "Aggregate consumption by year and month, show fair-share tables, and export Markdown reports.",
             "err_lat_range": "Latitude must be between -90.0 and 90.0 (got {val}).",
             "err_lon_range": "Longitude must be between -180.0 and 180.0 (got {val}).",
             "help_workflow_body": (
-                "  Consumption Analytics (no PV/generation files required):\n"
-                "    esd summary     Annual & monthly 100.00% shares, ★/(0) badges + .md\n"
-                "    esd compare     Multi-year [Inc] completeness delta & SVG charts\n"
-                "  Collective PV Allocation (RD 244/2019 & Orden TED/1247/2021):\n"
+                "  Collective PV Allocation & Community Analytics (RD 244/2019 & Orden TED/1247/2021):\n"
+                "    esd init        Configure language, precision & directories\n"
                 "    esd doctor      Audit consumption, solar PV & weather data health\n"
-                "    esd calculate   Auto-curate + optimize -> 7 CSV/HTML files in .output/\n"
+                "    esd calculate   Auto-curate + optimize -> 8 CSV/HTML files in .output/\n"
                 "                    (--refresh updates cache; --curate-only skips opt)\n"
+                "    esd config      Inspect or update settings in .esd_config.json\n"
                 "    esd clean       Remove generated files from .output/.curated/weather\n"
                 "  Global flags: -V/--version, -h/--help (run bare 'esd' for this guide)"
             ),
@@ -86,8 +82,6 @@ STRUCTURED_TRANSLATIONS: dict[str, dict[str, dict[str, str]]] = {
             "status_step_2": "Reconciling inverter and solar time-series...",
             "status_step_3": "Solving RD 244/2019 LP optimization...",
             "status_step_4": "Generating multi-format deliverables...",
-            "status_comparing": "Ingesting DATADIS CSVs and calculating multi-year comparisons...",
-            "status_summarizing": "Ingesting DATADIS CSVs and aggregating community shares...",
         },
         "doctor": {
             "doc_adv_clean": "[status.ok]• Dataset is clean and ready. You can safely run 'esd calculate'.[/status.ok]",
@@ -193,101 +187,13 @@ STRUCTURED_TRANSLATIONS: dict[str, dict[str, dict[str, str]]] = {
             "export_footer_label": "Exported",
             "export_success_title": "✓ Exports Generated Successfully",
         },
-        "analytics": {
-            "summary_validation_title": "⚠️ Input File Validation Warnings",
-            "summary_col_file": "File",
-            "summary_col_status": "Status",
-            "summary_col_issue": "Issue Details",
-            "summary_overview_title": "🏢 Residential Community Energy Overview",
-            "summary_total_consumption": "Total Community Consumption:",
-            "summary_active_cups": "Active CUPS Meters:",
-            "summary_files_processed": "CSV Files Processed:",
-            "summary_date_range": "Date Range:",
-            "summary_peak_month": "Peak Month:",
-            "summary_total_readings": "Total Hourly Readings:",
-            "summary_meters_count": "{count} meters",
-            "summary_files_count": "{count} files",
-            "summary_hours_count": "{count} hours",
-            "summary_annual_title": "📅 Annual Summary — Year {year}",
-            "summary_community_total_label": "Community Total: {total}",
-            "summary_col_rank": "#",
-            "summary_col_cups": "CUPS",
-            "summary_col_use": "Use",
-            "summary_col_consumption": "Consumption",
-            "summary_col_share": "Share %",
-            "summary_col_distribution": "Share",
-            "summary_col_total": "TOTAL",
-            "summary_annual_legend": "Legend: ★ Dominant Community Load (>30%) | (0) Inactive Meter (<1 kWh)",
-            "summary_monthly_timeline_title": "📊 Monthly Community Timeline & Top Contributor",
-            "summary_col_period": "Period",
-            "summary_col_community_total": "Community Total",
-            "summary_col_top_cups": "Top Consumer CUPS",
-            "summary_col_top_share": "Top Share",
-            "summary_period_title": "📆 Period {period}",
-            "summary_cups_trajectory_title": "🔍 Monthly Trajectory for CUPS: {cups}",
-            "summary_col_cups_kwh": "CUPS kWh",
-            "summary_col_community_kwh": "Community kWh",
-            "summary_insights_title": "💡 Community Key Insights & Observations",
-            "summary_dominant_insight": "• [highlight]Dominant Community Consumer:[/highlight] CUPS [cups]{cups}[/cups] accounts for [title]{pct}%[/title] of community electricity ({kwh}).",
-            "summary_zero_insight": "• [dimmed]Zero / Negligible Consumption:[/dimmed] {count} supply point(s) recorded under 1 kWh: [dimmed]{cups}[/dimmed].",
-            "summary_seasonality_insight": "• [info]Seasonality & Peaks:[/info] Peak consumption occurred in [title]{peak_month}[/title] ({peak_kwh}), while lowest was in [metric]{lowest_month}[/metric] ({lowest_kwh}).",
-            "summary_md_doc_title": "# DATADIS Residential Community Energy Report",
-            "summary_md_generated_at": "**Generated:** {datetime}",
-            "summary_md_version_label": "Version",
-            "summary_md_section_overview": "## 1. Executive Summary",
-            "summary_md_section_annual": "## 2. Annual Consumption & CUPS Percentage Shares",
-            "summary_md_section_timeline": "## 3. Monthly Community Timeline & Peak Contributors",
-            "summary_md_section_monthly": "## 4. Detailed Monthly CUPS Breakdown",
-            "summary_md_section_insights": "## 5. Key Community Observations",
-            "summary_md_metric_col": "Metric",
-            "summary_md_value_col": "Value",
-            "compare_overview_title": "⚡ Multi-Year Community Energy Comparison",
-            "compare_years_label": "Years Compared:",
-            "compare_overall_change": "Overall Energy Variation:",
-            "compare_status_saving": "Community reduced consumption by [delta.saving]{diff_kwh}[/delta.saving] ([delta.saving]{pct}%[/delta.saving])",
-            "compare_status_increase": "Community increased consumption by [delta.increase]{diff_kwh}[/delta.increase] ([delta.increase]+{pct}%[/delta.increase])",
-            "compare_status_stable": "Community consumption remained unchanged ({diff_kwh})",
-            "compare_max_decrease": "Biggest Monthly Reduction:",
-            "compare_max_increase": "Biggest Monthly Surge:",
-            "compare_top_saver": "Top Energy Reducer CUPS:",
-            "compare_top_increaser": "Top Energy Increaser CUPS:",
-            "compare_monthly_title": "📅 Monthly Community Consumption & Year-over-Year Variation",
-            "compare_month_col": "Month",
-            "compare_diff_col": "Diff (kWh)",
-            "compare_var_col": "Variation",
-            "compare_trend_col": "Trend",
-            "compare_trend_reduced": "▼ Reduced",
-            "compare_trend_increased": "▲ Increased",
-            "compare_trend_equal": "— Stable",
-            "compare_cups_title": "👥 Supply Points (CUPS) Year-over-Year Evolution",
-            "compare_cups_col": "CUPS",
-            "compare_no_data": "No data",
-            "compare_comparable_period_note": "Comparable period: {period} ({months} months)",
-            "compare_no_comparable_months": "No complete overlapping months found across all selected years.",
-            "compare_excluded_months_note": "{count} month(s) excluded due to missing or incomplete data ({months})",
-            "compare_charts_generated": "Generated {count} monthly comparison chart(s) in: [info]{path}[/info]",
-            "compare_md_title": "# ⚡ Multi-Year Community Energy Comparison ({years})",
-            "compare_md_overview": "## 1. Executive Comparison Overview",
-            "compare_md_monthly": "## 2. Month-by-Month Consumption Comparison",
-            "compare_md_cups": "## 3. Individual CUPS Evolution",
-            "compare_md_charts": "## 4. Visual Monthly Trajectories by CUPS",
-            "compare_md_insights": "## 5. Key Comparison Takeaways",
-            "compare_md_community_consumption": "{year} Community Consumption",
-            "compare_md_full_year_suffix": "{total} full year",
-            "chart_cups_title": "CUPS: {cups}",
-            "chart_subtitle": "Monthly Energy Consumption Comparison ({years})",
-            "chart_month_axis": "Month",
-            "chart_kwh_axis": "Consumption (kWh)",
-            "chart_community_title": "Community Total Energy Consumption",
-            "chart_legend_total": "Total: {total}",
-        },
     },
     "es": {
         "app": {
             "app_subtitle": "Plataforma Unificada de Análisis de Consumo y Reparto Solar Colectivo",
             "app_title": "☀️ DISTRIBUIDOR DE ENERGÍA COMPARTIDA (esd)",
             "overview_heading": "DESCRIPCIÓN GENERAL",
-            "overview_text": "Plataforma unificada para análisis de consumo comunitario y optimización de reparto FV\nbajo RD 244/2019 y Orden TED/1247/2021. Ejecuta resúmenes y comparativas interanuales\nsolo con consumo DATADIS, o calcula coeficientes óptimos β_i con producción solar.",
+            "overview_text": "Plataforma unificada para análisis de consumo comunitario y optimización de reparto FV\nbajo RD 244/2019 y Orden TED/1247/2021. Audita la calidad de los datos de entrada y\ncalcula coeficientes óptimos mensuales, quincenales y horarios β_i con informes interactivos.",
         },
         "cli": {
             "available_commands": "COMANDOS DISPONIBLES",
@@ -295,23 +201,20 @@ STRUCTURED_TRANSLATIONS: dict[str, dict[str, dict[str, str]]] = {
             "cleanup_aborted": "Limpieza cancelada por el usuario.",
             "cmd_calculate_desc": "Calcular cuotas óptimas mensuales, quincenales y horarias (admite --refresh y --curate-only).",
             "cmd_clean_desc": "Eliminar datos generados de los directorios .output, .curated y .input/weather.",
-            "cmd_compare_desc": "Comparar consumo y variaciones entre varios años con comparativa homogénea de meses completos.",
             "cmd_config_desc": "Inspeccionar o actualizar la configuración persistente y las rutas de directorios.",
             "cmd_desc": "Descripción",
             "cmd_doctor_desc": "Auditar archivos de entrada para detectar huecos, intervalos faltantes e incoherencias de datos.",
             "cmd_init_desc": "Inicializar directorios, configurar preferencia de idioma y guardar ajustes.",
             "cmd_name": "Comando",
-            "cmd_summary_desc": "Agregar consumo por año y mes, mostrar tablas de reparto y exportar informes Markdown.",
             "err_lat_range": "La latitud debe estar entre -90.0 y 90.0 (valor recibido: {val}).",
             "err_lon_range": "La longitud debe estar entre -180.0 y 180.0 (valor recibido: {val}).",
             "help_workflow_body": (
-                "  Análisis de Consumo (sin archivos de generación FV requeridos):\n"
-                "    esd summary     Cuotas 100.00% anuales/mensuales, insignias ★/(0) + .md\n"
-                "    esd compare     Comparativa interanual [Inc] y gráficos SVG en .output/\n"
-                "  Reparto Solar Colectivo (RD 244/2019 y Orden TED/1247/2021):\n"
+                "  Reparto Solar Colectivo y Analítica Comunitaria (RD 244/2019 y Orden TED/1247/2021):\n"
+                "    esd init        Configurar idioma, precisión y directorios\n"
                 "    esd doctor      Auditar salud de consumo, generación FV y clima\n"
-                "    esd calculate   Auto-curado + optimización -> 7 archivos en .output/\n"
+                "    esd calculate   Auto-curado + optimización -> 8 archivos en .output/\n"
                 "                    (--refresh actualiza caché; --curate-only solo curado)\n"
+                "    esd config      Inspeccionar o actualizar ajustes en .esd_config.json\n"
                 "    esd clean       Limpiar archivos generados de .output/.curated/clima\n"
                 "  Flags globales: -V/--version, -h/--help ('esd' sin args abre esta guía)"
             ),
@@ -341,8 +244,6 @@ STRUCTURED_TRANSLATIONS: dict[str, dict[str, dict[str, str]]] = {
             "status_step_2": "Reconciliando series temporales del inversor...",
             "status_step_3": "Resolviendo optimización PL según RD 244/2019...",
             "status_step_4": "Generando entregables multiformato...",
-            "status_comparing": "Cargando CSVs de DATADIS y calculando comparativas interanuales...",
-            "status_summarizing": "Cargando archivos CSV de DATADIS y agregando porcentajes comunitarios...",
         },
         "doctor": {
             "doc_adv_clean": "[status.ok]• Conjunto de datos limpio y listo. Puede ejecutar 'esd calculate' con total seguridad.[/status.ok]",
@@ -447,94 +348,6 @@ STRUCTURED_TRANSLATIONS: dict[str, dict[str, dict[str, str]]] = {
         "export": {
             "export_footer_label": "Exportado",
             "export_success_title": "✓ Informes Generados Correctamente",
-        },
-        "analytics": {
-            "summary_validation_title": "⚠️ Avisos de Validación de Archivos de Entrada",
-            "summary_col_file": "Archivo",
-            "summary_col_status": "Estado",
-            "summary_col_issue": "Detalle de la Incidencia",
-            "summary_overview_title": "🏢 Resumen Energético de la Comunidad de Propietarios",
-            "summary_total_consumption": "Consumo Total de la Comunidad:",
-            "summary_active_cups": "Contadores CUPS Activos:",
-            "summary_files_processed": "Archivos CSV Procesados:",
-            "summary_date_range": "Rango de Fechas:",
-            "summary_peak_month": "Mes de Máximo Consumo:",
-            "summary_total_readings": "Total de Lecturas Horarias:",
-            "summary_meters_count": "{count} contadores",
-            "summary_files_count": "{count} archivos",
-            "summary_hours_count": "{count} horas",
-            "summary_annual_title": "📅 Resumen Anual — Año {year}",
-            "summary_community_total_label": "Total Comunidad: {total}",
-            "summary_col_rank": "#",
-            "summary_col_cups": "CUPS",
-            "summary_col_use": "Uso",
-            "summary_col_consumption": "Consumo",
-            "summary_col_share": "% Cuota",
-            "summary_col_distribution": "Reparto",
-            "summary_col_total": "TOTAL",
-            "summary_annual_legend": "Leyenda: ★ Carga Principal Comunitaria (>30%) | (0) Contador Inactivo (<1 kWh)",
-            "summary_monthly_timeline_title": "📊 Cronología Mensual de la Comunidad y Mayor Consumidor",
-            "summary_col_period": "Periodo",
-            "summary_col_community_total": "Total Comunidad",
-            "summary_col_top_cups": "CUPS Mayor Consumidor",
-            "summary_col_top_share": "% Mayor Consumo",
-            "summary_period_title": "📆 Periodo {period}",
-            "summary_cups_trajectory_title": "🔍 Trayectoria Mensual para el CUPS: {cups}",
-            "summary_col_cups_kwh": "kWh CUPS",
-            "summary_col_community_kwh": "kWh Comunidad",
-            "summary_insights_title": "💡 Conclusiones y Observaciones Clave de la Comunidad",
-            "summary_dominant_insight": "• [highlight]Consumidor Dominante de la Comunidad:[/highlight] El CUPS [cups]{cups}[/cups] representa el [title]{pct}%[/title] de la electricidad comunitaria ({kwh}).",
-            "summary_zero_insight": "• [dimmed]Consumo Nulo o Despreciable:[/dimmed] {count} punto(s) de suministro registraron menos de 1 kWh: [dimmed]{cups}[/dimmed].",
-            "summary_seasonality_insight": "• [info]Estacionalidad y Picos:[/info] El pico de consumo se registró en [title]{peak_month}[/title] ({peak_kwh}), mientras que el mínimo fue en [metric]{lowest_month}[/metric] ({lowest_kwh}).",
-            "summary_md_doc_title": "# Informe Energético de la Comunidad de Propietarios (DATADIS)",
-            "summary_md_generated_at": "**Fecha de generación:** {datetime}",
-            "summary_md_version_label": "Versión",
-            "summary_md_section_overview": "## 1. Resumen Ejecutivo",
-            "summary_md_section_annual": "## 2. Consumo Anual y Porcentajes de Reparto por CUPS",
-            "summary_md_section_timeline": "## 3. Cronología Mensual Comunitaria y Mayores Contribuyentes",
-            "summary_md_section_monthly": "## 4. Desglose Mensual Detallado por CUPS",
-            "summary_md_section_insights": "## 5. Observaciones Clave de la Comunidad",
-            "summary_md_metric_col": "Métrica",
-            "summary_md_value_col": "Valor",
-            "compare_overview_title": "⚡ Comparativa Energética Interanual de la Comunidad",
-            "compare_years_label": "Años Comparados:",
-            "compare_overall_change": "Variación Energética Total:",
-            "compare_status_saving": "La comunidad redujo su consumo en [delta.saving]{diff_kwh}[/delta.saving] ([delta.saving]{pct}%[/delta.saving])",
-            "compare_status_increase": "La comunidad aumentó su consumo en [delta.increase]{diff_kwh}[/delta.increase] ([delta.increase]+{pct}%[/delta.increase])",
-            "compare_status_stable": "El consumo de la comunidad se mantuvo sin cambios ({diff_kwh})",
-            "compare_max_decrease": "Mes con Mayor Reducción:",
-            "compare_max_increase": "Mes con Mayor Incremento:",
-            "compare_top_saver": "CUPS con Mayor Reducción:",
-            "compare_top_increaser": "CUPS con Mayor Incremento:",
-            "compare_monthly_title": "📅 Consumo Mensual y Variación Interanual de la Comunidad",
-            "compare_month_col": "Mes",
-            "compare_diff_col": "Dif. (kWh)",
-            "compare_var_col": "Variación",
-            "compare_trend_col": "Tendencia",
-            "compare_trend_reduced": "▼ Reducción",
-            "compare_trend_increased": "▲ Incremento",
-            "compare_trend_equal": "— Estable",
-            "compare_cups_title": "👥 Evolución Interanual por Punto de Suministro (CUPS)",
-            "compare_cups_col": "CUPS",
-            "compare_no_data": "Sin datos",
-            "compare_comparable_period_note": "Periodo comparable: {period} ({months} meses)",
-            "compare_no_comparable_months": "No se encontraron meses completos coincidentes entre los años seleccionados.",
-            "compare_excluded_months_note": "{count} mes(es) excluido(s) por datos incompletos o ausentes ({months})",
-            "compare_charts_generated": "Se han generado {count} gráfico(s) comparativo(s) en: [info]{path}[/info]",
-            "compare_md_title": "# ⚡ Comparativa Energética Interanual de la Comunidad ({years})",
-            "compare_md_overview": "## 1. Resumen Ejecutivo de la Comparativa",
-            "compare_md_monthly": "## 2. Comparativa de Consumo Mes a Mes",
-            "compare_md_cups": "## 3. Evolución Individual por Punto de Suministro (CUPS)",
-            "compare_md_charts": "## 4. Gráficos Comparativos Mensuales por CUPS",
-            "compare_md_insights": "## 5. Conclusiones Clave de la Comparativa",
-            "compare_md_community_consumption": "Consumo Comunidad {year}",
-            "compare_md_full_year_suffix": "{total} año completo",
-            "chart_cups_title": "CUPS: {cups}",
-            "chart_subtitle": "Comparativa Mensual de Consumo Energético ({years})",
-            "chart_month_axis": "Mes",
-            "chart_kwh_axis": "Consumo (kWh)",
-            "chart_community_title": "Consumo Total de la Comunidad",
-            "chart_legend_total": "Total: {total}",
         },
     },
 }

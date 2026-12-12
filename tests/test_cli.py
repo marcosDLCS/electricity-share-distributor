@@ -26,14 +26,12 @@ def test_cli_version() -> None:
 
 
 def test_cli_help(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Ensure bare 'esd' renders localized Rich help, -h/--help shows 7 commands, and 'help' is removed."""
+    """Ensure bare 'esd' renders localized Rich help, -h/--help shows 5 commands, and removed commands fail."""
     command_names = [cmd.name or cmd.callback.__name__ for cmd in app.registered_commands]
     assert command_names == [
         "init",
         "doctor",
         "calculate",
-        "summary",
-        "compare",
         "config",
         "clean",
     ]
@@ -43,7 +41,15 @@ def test_cli_help(monkeypatch: pytest.MonkeyPatch) -> None:
         assert help_res.exit_code == 0
         for cmd in command_names:
             assert f" {cmd} " in help_res.output
-        for old_cmd in ("│ curate ", "│ weather ", "│ cleanup ", "│ help ", "│ version "):
+        for old_cmd in (
+            "│ summary ",
+            "│ compare ",
+            "│ curate ",
+            "│ weather ",
+            "│ cleanup ",
+            "│ help ",
+            "│ version ",
+        ):
             assert old_cmd not in help_res.output
 
     monkeypatch.setattr("src.cli.get_language", lambda: "en")
@@ -52,8 +58,8 @@ def test_cli_help(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "ELECTRICITY SHARE DISTRIBUTOR" in result.output
     assert "AVAILABLE COMMANDS" in result.output
     assert "QUICK WORKFLOW & OUTPUT DELIVERABLES" in result.output
-    assert "summary" in result.output
-    assert "compare" in result.output
+    assert "summary" not in result.output
+    assert "compare" not in result.output
     assert "esd calculate" in result.output
     assert ".output" in result.output
 
@@ -63,13 +69,14 @@ def test_cli_help(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "DISTRIBUIDOR DE ENERGÍA COMPARTIDA" in result_es.output
     assert "COMANDOS DISPONIBLES" in result_es.output
     assert "FLUJO RÁPIDO Y ENTREGABLES" in result_es.output
-    assert "summary" in result_es.output
-    assert "compare" in result_es.output
+    assert "summary" not in result_es.output
+    assert "compare" not in result_es.output
     assert "esd calculate" in result_es.output
     assert ".output" in result_es.output
 
-    removed_help = runner.invoke(app, ["help"])
-    assert removed_help.exit_code != 0
+    for old_sub in ("help", "summary", "compare"):
+        removed = runner.invoke(app, [old_sub])
+        assert removed.exit_code != 0
 
 
 def test_cli_init_english() -> None:
@@ -589,7 +596,7 @@ def test_cli_config_cups_file_and_single_screen_help(tmp_path: Path) -> None:
         assert load_config(cfg_path).cups_config_path == str(cups_file)
     assert CONFIG_FILE_PATH.name == ".esd_config.json"
 
-    for cmd in ("init", "doctor", "summary", "compare", "calculate", "config", "clean"):
+    for cmd in ("init", "doctor", "calculate", "config", "clean"):
         h_res = runner.invoke(app, [cmd, "--help"])
         assert h_res.exit_code == 0, f"{cmd} --help failed"
         assert len(h_res.output.splitlines()) <= 35, f"{cmd} --help exceeded one terminal screen"

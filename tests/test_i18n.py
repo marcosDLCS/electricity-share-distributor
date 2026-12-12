@@ -36,9 +36,6 @@ def test_structured_namespaces_access() -> None:
     assert t("doctor.doc_lbl_healthy", lang="en") == t("doc_lbl_healthy", lang="en")
     assert t("curate.title_curate_summary", lang="es") == t("title_curate_summary", lang="es")
     assert t("tables.title_community_summary", lang="es") == t("title_community_summary", lang="es")
-    assert t("analytics.summary_overview_title", lang="en") == t(
-        "summary_overview_title", lang="en"
-    )
 
     # Prefix-stripped aliases are no longer generated
     assert "cli.calculate_desc" not in TRANSLATIONS["en"]
@@ -55,7 +52,6 @@ def test_i18n_namespace_enum() -> None:
     assert I18nNamespace.WEATHER == "weather"
     assert I18nNamespace.TABLES == "tables"
     assert I18nNamespace.EXPORT == "export"
-    assert I18nNamespace.ANALYTICS == "analytics"
 
     for ns in I18nNamespace:
         assert ns in STRUCTURED_TRANSLATIONS["en"]
