@@ -12,7 +12,7 @@
 
 ## 1. 🎯 What is the Real Purpose of `esd`?
 
-`electricity-share-distributor` (`esd`) is a **unified CLI platform** for **residential community energy analytics and optimal collective photovoltaic distribution** across **shared common facilities within a single homeowners association (*comunidad de vecinos / propietarios*)** in Spain. It supports both pure DATADIS grid consumption audits (`esd summary`, `esd compare`) and full collective solar optimization (`esd doctor`, `esd calculate`) under Real Decreto 244/2019 & Orden TED/1247/2021.
+`electricity-share-distributor` (`esd`) is a **unified CLI platform** for **residential community energy analytics and optimal collective photovoltaic distribution** across **shared common facilities within a single homeowners association (*comunidad de vecinos / propietarios*)** in Spain. It validates DATADIS consumption and inverter logs (`esd doctor`) and runs unified community analytics, multi-year trends, and collective solar optimization (`esd calculate`) under Real Decreto 244/2019 & Orden TED/1247/2021.
 
 ### 🚫 What `esd` is NOT
 - **`esd` is NOT meant to distribute solar energy or utility bills among private residential dwellings or individual apartments.**
@@ -157,26 +157,17 @@ Evaluated consistently via per-month $1/k_m$ calendar normalization:
 
 ## 6. 🚀 Practical Workflow & Commands
 
-### Track A: Consumption-Only Community Analytics (`esd summary` & `esd compare`)
-Communities auditing grid consumption alone place DATADIS CSV exports flat in `.input/consumption/*.csv` or annualized `.input/consumption/<year>/*.csv` subdirectories (`consumo_kWh`/`consumoKwh` pre-validated by `DatadisValidator`); `cups.json` is optional for `use` labels:
-```bash
-esd summary [--year 2025] [--view all|annual|monthly] [--cups ES0021000000000001AA]
-esd compare [-y 2024 -y 2025] [--no-charts] [--html]
-```
-- **Exact 100.00% Fair Shares & Badges:** Annual/monthly shares sum strictly to `100.00%`; `★` highlights rank #1 (`>30%`), and `(0)` marks inactive meters (`<1 kWh`). (`esd summary` displays compact annual + monthly summaries by default; pass `--view monthly` to inspect per-CUPS monthly tables.)
-- **Apples-to-Apples `[Inc]` Heuristic & Native SVGs:** `esd compare` marks months below 90% hours or ending on/before day 27 as `[Inc]` across all compared years, excluding them from YoY totals/deltas, and writes grouped SVG bar charts in `.output/charts/` plus optional standalone `--html` dashboards.
-
-### Track B: Collective PV Optimization Pipeline (`esd init` ➔ `esd doctor` ➔ `esd calculate`)
+### Collective PV Optimization & Community Analytics (`esd init` ➔ `esd doctor` ➔ `esd calculate`)
 ```mermaid
 graph TD
     A[Raw Input Data in .input/] --> B[esd doctor: Pre-flight Health Audit]
     B --> C[Auto-Curation / --curate-only: Reconcile Fake Zeros]
-    C --> D[esd calculate: Vectorized Optimization & 7 Exports]
+    C --> D[esd calculate: Clear .output/ + Optimize + 8 Exports]
     D --> E[Deliverables in .output/ ready for Utility DSO]
 ```
 
 ### Step 1: Initialize Workspace & Config (`esd init` / `esd config`)
-Creates `.input/`, `.curated/`, and `.output/`, configures UI language (`en`/`es`), decimal precision (`0`/`1`/`2`), Open-Meteo coordinates (`--latitude`/`--longitude`), and folder or `cups.json` paths (`--cups-file`) once in `.esd_config.json` (shared automatically across `doctor`, `summary`, `compare`, `calculate`, and `clean`):
+Creates `.input/`, `.curated/`, and `.output/`, configures UI language (`en`/`es`), decimal precision (`0`/`1`/`2`), Open-Meteo coordinates (`--latitude`/`--longitude`), and folder or `cups.json` paths (`--cups-file`) once in `.esd_config.json` (shared automatically across `doctor`, `calculate`, and `clean`):
 ```bash
 esd init [--lang en|es] [--precision 0|1|2]
 esd config [--lang es] [--precision 2] [--latitude 40.4168 --longitude -3.7038] [--cups-file .input/cups/cups.json]
@@ -189,10 +180,10 @@ esd doctor [--verbose]
 ```
 
 ### Step 3: Automatic Curation, Weather Fetching & PV Optimization (`esd calculate`)
-`esd calculate` runs using your persistent configuration in `.esd_config.json`, evaluates strictly the participating CUPS configured in `.input/cups/cups.json`, computes monthly, fortnight (24 half-month periods), and dynamic 24-hour diurnal distribution coefficients via vectorized water-filling (cross-verified against SciPy's HiGHS LP solver), renders 80-column terminal summary, trajectory, and matrix tables, and writes all **7 `.output/` deliverables**:
+`esd calculate` runs using your persistent configuration in `.esd_config.json`, evaluates strictly the participating CUPS configured in `.input/cups/cups.json`, auto-curates `.curated/esd.csv` when missing or stale, computes monthly, fortnight (24 half-month periods), and dynamic 24-hour diurnal distribution coefficients via vectorized water-filling (cross-verified against SciPy's HiGHS LP solver), clears `.output/` before every full run so only the latest deliverables remain, renders 5 concise 80-column terminal sections (merged overview panel, 2-year monthly consumption YoY table, 2-year monthly generation YoY table with `-` for missing or non-comparable months and `*` for incomplete months, suggested monthly shares matrix, and one-per-line generated file list), and writes **8 `.output/` deliverables**:
 
 > [!TIP]
-> **Automatic Curation & Weather Downloads:** You do not need to run separate preparation commands. Whenever `.curated/esd.csv` is missing or out of sync with `cups.json`, `esd calculate` automatically executes the 3-stage curation pipeline first and fetches any missing Open-Meteo historical weather archives (deduplicating repeated community coordinates across CUPS and storing `{YYYY}_{lat}_{lon}_weather.csv`). Pass `--refresh` to force fresh Open-Meteo downloads and full re-curation, or `--curate-only` to generate `.curated/*.csv` and sibling styled Excel workbooks without running optimization.
+> **Automatic Curation & Weather Downloads:** You do not need to run separate preparation commands. Whenever `.curated/esd.csv` is missing or out of sync with `cups.json`, `esd calculate` automatically executes the 3-stage curation pipeline first and fetches any missing Open-Meteo historical weather archives (deduplicating repeated community coordinates across CUPS and storing `{YYYY}_{lat}_{lon}_weather.csv`). Pass `--refresh` to force fresh Open-Meteo downloads and full re-curation, or `--curate-only` to generate `.curated/*.csv` and sibling styled Excel workbooks without running optimization or clearing `.output/`.
 
 Example `.input/cups/cups.json` configuration (synthetic identifiers only, with optional `min_share`/`max_share` bylaws and coordinates):
 ```json
@@ -203,7 +194,7 @@ Example `.input/cups/cups.json` configuration (synthetic identifiers only, with 
 ```
 
 ```bash
-esd calculate                 # Auto-curate if needed + optimize + export 7 deliverables
+esd calculate                 # Auto-curate + clear .output/ + optimize + export 8 deliverables
 esd calculate --refresh       # Re-fetch Open-Meteo weather & force full re-curation
 esd calculate --curate-only   # Build CSV & styled Excel datasets in .curated/ only
 ```
@@ -224,11 +215,10 @@ esd clean [--force]
 | `*_esd_monthly_shares.csv` | CSV (`;`) | `calculate`: Monthly allocation breakdown per CUPS: consumption, generation, share percentage ($\beta_i$ %), self-consumed kWh, solar surplus & remaining grid demand ordered by month and `use`. |
 | `*_esd_monthly_shares_lite.csv` | CSV (`;`) | `calculate`: Compact monthly $\beta_i$ % matrix with CUPS (`cups`, `use`) on the Y axis and months (`01`..`12`) on the X axis. |
 | `*_esd_monthly_generation.csv` | CSV (`;`) | `calculate`: Monthly solar PV generation summary across all available generation data (`year`, `month`, `period`, `generation_kwh`, `daily_avg_kwh`, `days_observed`, `days_in_month`, `hours_observed`, `complete_month`). |
+| `*_esd_fortnight_generation.csv` | CSV (`;`) | `calculate`: Fortnight (`1`: days 1–15, `2`: days 16–end) solar PV generation summary across all available generation data (`year`, `month`, `fortnight`, `period`, `generation_kwh`, `daily_avg_kwh`, `days_observed`, `days_in_fortnight`, `hours_observed`, `complete_fortnight`). |
 | `*_esd_fortnight_shares.csv` | CSV (`;`) | `calculate`: Fortnight (`1`: days 1–15, `2`: days 16–end) allocation breakdown per CUPS with monthly half-period balances. |
 | `*_esd_fortnight_shares_lite.csv` | CSV (`;`) | `calculate`: Compact fortnight $\beta_i$ % matrix with CUPS (`cups`, `use`) on the Y axis and fortnights (`01-1`..`12-2`) on the X axis. |
 | `*_esd_hourly_shares.csv` | CSV (`;`) | `calculate`: Full hourly series recording consumption, generation, shares (1% active floor) and integer Solar Efficiency Index (`0`–`100`). |
-| `*_esd_consumption_summary.md` | Markdown | `summary`: Executive report with annual/monthly 100.00% fair-share rankings, `★`/`(0)` consumer badges, ASCII bars & seasonality insights. |
-| `*_esd_consumption_comparison.md` & `charts/*.svg` | Markdown + Native SVG | `compare`: Multi-year apples-to-apples comparison excluding `[Inc]` months, paired with grouped SVG charts in `.output/charts/` & optional `--html` dashboard (`*_esd_comparison_report.html`). |
 
 ---
 
@@ -236,9 +226,8 @@ esd clean [--force]
 
 | Architecture Layer | Module | Key Classes / Functions | Responsibility |
 | :--- | :--- | :--- | :--- |
-| **CLI & Commands** | [`src/cli.py`](../src/cli.py) | `init_command`, `doctor_command`, `summary_command`, `compare_command`, `calculate_command`, `config_command`, `clean_command` | Lazy-loaded 7-command Typer dispatch, `-V`/`-h`, and workflow control. |
-| **Application Services** | [`src/services/`](../src/services) | `CalculationService`, `SummaryService`, `ComparisonService`, `CurationService`, `DoctorService`, `WeatherService` | Business workflow orchestrators decoupling analytics & PV optimization from CLI. |
-| **Consumption Analytics** | [`src/analytics/`](../src/analytics) | `aggregate_consumption`, `compare_years`, `get_complete_months` | Exact 100.00% fair-share aggregation and `[Inc]` YoY comparison engine. |
+| **CLI & Commands** | [`src/cli.py`](../src/cli.py) | `init_command`, `doctor_command`, `calculate_command`, `config_command`, `clean_command` | Lazy-loaded 5-command Typer dispatch, `-V`/`-h`, and workflow control. |
+| **Application Services** | [`src/services/`](../src/services) | `CalculationService`, `CurationService`, `DoctorService`, `WeatherService` | Business workflow orchestrators decoupling curation & PV optimization from CLI. |
 | **Domain Core** | [`src/domain/`](../src/domain) | `SupplyPoint`, `BylawConstraints`, `EsdError` | Domain models, bylaw bounds, and centralized typed exceptions. |
 | **Config & Localization** | [`src/config.py`](../src/config.py), [`src/i18n.py`](../src/i18n.py) | `AppConfig`, `load_config`, `t()`, `TRANSLATIONS` | `.esd_config.json` persistence, directory resolution & strict EN/ES namespaces. |
 | **Ingestion: Consumption** | [`src/ingestion/consumption.py`](../src/ingestion/consumption.py) | `DatadisConsumptionLoader`, `DatadisValidator` | Pre-validation, recursive `<year>/` discovery, DST conservation & CSV reading. |
@@ -246,5 +235,5 @@ esd clean [--force]
 | **Ingestion: Weather & Audit** | [`src/ingestion/weather.py`](../src/ingestion/weather.py), [`doctor.py`](../src/ingestion/doctor.py) | `OpenMeteoWeatherDownloader`, `WeatherLoader`, `DataDoctor` | Open-Meteo archive downloads, weather CSV parsing & health/gap diagnostics. |
 | **Curation & Alignment** | [`src/curation/`](../src/curation), [`aligner.py`](../src/ingestion/aligner.py) | `DataCurator`, `TimeSeriesAligner`, `GenerationDataset`, `ConsumptionDataset`, `CuratedDataset` | 3-stage aggregation, primary reconciliation, weather join & `.curated/` export. |
 | **Optimization** | [`src/optimization/`](../src/optimization) | `DistributionOptimizer`, `CoefficientsMatrix`, `HourlyProfileMatrix` | Vectorized water-filling solver (HiGHS verified), $1/k_m$, 4-way & Hare-Niemeyer. |
-| **Presentation & Export** | [`src/presentation/`](../src/presentation) | `views/`, `charts.py`, `story_data.py`, `story_report.py`, `html_report.py`, `ReportExporter` | PEP 562 lazy 80-col Rich views, SVG charts, storytelling HTML & streaming `.xlsx`/CSV/MD. |
+| **Presentation & Export** | [`src/presentation/`](../src/presentation) | `views/`, `story_data.py`, `story_report.py`, `html_report.py`, `ReportExporter` | PEP 562 lazy 80-col Rich views, storytelling HTML & streaming `.xlsx`/CSV export. |
 | **Security & Versioning** | [`src/security.py`](../src/security.py), [`src/version.py`](../src/version.py) | `check_privacy`, `scan_xlsx_file`, `scan_git_history`, `bump` | GDPR CUPS/coords/path/secret scanner and per-commit CalVer manager. |
