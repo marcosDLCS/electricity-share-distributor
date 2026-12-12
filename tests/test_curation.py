@@ -2147,3 +2147,77 @@ def test_curation_preserves_full_precision_without_premature_rounding(tmp_path: 
     assert ts_df.drop_duplicates("timestamp")["generation_kwh"].sum() == pytest.approx(
         expected_gen_sum, abs=1e-12
     )
+
+
+def test_curated_manifest_hashes_location_and_cups_path(tmp_path: Path) -> None:
+    """Verify .esd_manifest.json stores hashed location & cups path without raw PII/paths."""
+    import json
+
+    from src.domain.models import SupplyPoint
+
+    cons_dir = tmp_path / "cons"
+    gen_dir = tmp_path / "gen"
+    weather_dir = tmp_path / "weather"
+    curated_dir = tmp_path / "curated"
+    cups_file = tmp_path / "cups.json"
+    for d in (cons_dir, gen_dir, weather_dir, curated_dir):
+        d.mkdir()
+
+    cups_id = "ES0021000000000001AA"
+    cups_file.write_text(
+        json.dumps([{"cups": cups_id, "use": "Aerotermia", "primary": True}]),
+        encoding="utf-8",
+    )
+    curator = DataCurator(
+        consumption_dir=cons_dir,
+        generation_dir=gen_dir,
+        weather_dir=weather_dir,
+        curated_dir=curated_dir,
+        cups_config_path=cups_file,
+    )
+    cups_cfgs = {
+        cups_id: SupplyPoint(
+            cups=cups_id,
+            use="Aerotermia",
+            primary=True,
+            latitude=40.4168,
+            longitude=-3.7038,
+        )
+    }
+
+    manifest = curator._build_manifest(
+        base_name="esd",
+        delimiter=";",
+        has_excel=False,
+        cups_configs=cups_cfgs,
+    )
+    serialized = json.dumps(manifest)
+    assert "40.4168" not in serialized
+    assert "-3.7038" not in serialized
+    assert str(tmp_path) not in serialized
+    assert "default_location" not in serialized
+    assert isinstance(manifest["location_sha256"], str)
+    assert len(manifest["location_sha256"]) == 64
+    cups_entry = manifest["cups_config"]
+    assert isinstance(cups_entry, dict)
+    assert "path" not in cups_entry
+    assert isinstance(cups_entry.get("path_sha256"), str)
+    assert len(cups_entry["path_sha256"]) == 64
+
+    changed_cfgs = {
+        cups_id: SupplyPoint(
+            cups=cups_id,
+            use="Aerotermia",
+            primary=True,
+            latitude=41.3851,
+            longitude=2.1734,
+        )
+    }
+    expected_changed = curator._build_manifest(
+        base_name="esd",
+        delimiter=";",
+        has_excel=False,
+        cups_configs=changed_cfgs,
+    )
+    assert DataCurator._is_manifest_valid(manifest, expected_changed, export_excel=False) is False
+    assert DataCurator._is_manifest_valid(manifest, manifest, export_excel=False) is True

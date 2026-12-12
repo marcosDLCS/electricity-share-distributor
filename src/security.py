@@ -45,17 +45,24 @@ LOCAL_PATH_PATTERN: re.Pattern[str] = re.compile(
 )
 
 # Secret and credential patterns checked across files, Excel workbooks, and git history
-SECRET_PATTERNS: list[re.Pattern[str]] = [
-    re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----"),
-    re.compile(r"(?i)\bbearer\s+[a-z0-9_\-\.]{20,}\b"),
-    re.compile(
-        r"(?i)\b(?:api[_-]?key|secret[_-]?token|auth[_-]?token|access[_-]?token)"
-        r"\s*[:=]\s*['\"][a-zA-Z0-9_\-/.+=]{8,}['\"]"
+SECRET_PATTERN_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("private key block", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----")),
+    ("bearer token", re.compile(r"(?i)\bbearer\s+[a-z0-9_\-\.]{20,}\b")),
+    (
+        "credential assignment",
+        re.compile(
+            r"(?i)\b(?:api[_-]?key|secret[_-]?token|auth[_-]?token|access[_-]?token)"
+            r"\s*[:=]\s*['\"][a-zA-Z0-9_\-/.+=]{8,}['\"]"
+        ),
     ),
-    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
-    re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{36,}\b"),
-    re.compile(r"\bxox[baprs]-[0-9a-zA-Z]{10,48}\b"),
-]
+    ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{36,}\b")),
+    ("Slack token", re.compile(r"\bxox[baprs]-[0-9a-zA-Z]{10,48}\b")),
+)
+SECRET_PATTERNS: list[re.Pattern[str]] = [pattern for _, pattern in SECRET_PATTERN_RULES]
+_SECRET_RULE_LABELS: dict[str, str] = {
+    f"Secret pattern: {label}": f"Prohibited secret ({label})" for label, _ in SECRET_PATTERN_RULES
+}
 
 # Approved public Spanish city-center coordinates for documentation and unit tests
 ALLOWED_SYNTHETIC_COORDINATE_PAIRS: frozenset[tuple[float, float]] = frozenset(
@@ -382,15 +389,26 @@ def find_secret_leaks(text: str) -> list[str]:
         text: Arbitrary text to scan.
 
     Returns:
-        List of sanitized secret violation labels detected.
+        List of static, redacted secret rule labels detected (no raw secret values).
     """
     leaks: list[str] = []
-    for pattern in SECRET_PATTERNS:
-        for match in pattern.finditer(text):
-            val = match.group(0).strip()
-            snippet = val[:24] + ("..." if len(val) > 24 else "")
-            leaks.append(f"Secret pattern: {snippet}")
+    for label, pattern in SECRET_PATTERN_RULES:
+        if pattern.search(text):
+            leaks.append(f"Secret pattern: {label}")
     return list(dict.fromkeys(leaks))
+
+
+def _describe_violation_category(leak: str) -> str:
+    """Return a static, redacted violation category string safe for CI/terminal logging."""
+    if leak in _SECRET_RULE_LABELS:
+        return _SECRET_RULE_LABELS[leak]
+    if leak.startswith("Secret pattern:"):
+        return "Prohibited secret pattern"
+    if leak.startswith(("Private coordinate:", "Geographic coordinate:", "Coordinate pair:")):
+        return "Prohibited geographic coordinate"
+    if LOCAL_PATH_PATTERN.match(leak) or leak.startswith(("/", "file://")):
+        return "Prohibited local filesystem path"
+    return "Prohibited CUPS identifier"
 
 
 def find_coordinate_leaks(
@@ -827,8 +845,8 @@ def check_privacy(
             items = scan_file(target)
             if items:
                 print(f"\n❌ [SECURITY ERROR] Privacy or secret violation detected in {target}:")
-                for line_num, leak, preview in items:
-                    print(f"  Line {line_num}: Prohibited '{leak}' -> {preview[:80]}")
+                for line_num, leak, _preview in items:
+                    print(f"  Line {line_num}: {_describe_violation_category(leak)} (redacted)")
                 return 1
             print(f"✅ File '{target}' passed security & privacy audit.")
             return 0
@@ -842,8 +860,8 @@ def check_privacy(
                 except ValueError:
                     rel = file_path
                 print(f"File: {rel}")
-                for line_num, leak, preview in items:
-                    print(f"  Line {line_num}: Prohibited '{leak}' -> {preview[:80]}")
+                for line_num, leak, _preview in items:
+                    print(f"  Line {line_num}: {_describe_violation_category(leak)} (redacted)")
             return 1
         print(f"✅ Directory '{target}' passed security & privacy audit.")
         return 0
@@ -857,8 +875,8 @@ def check_privacy(
             print("\n❌ [SECURITY ERROR] Privacy or secret violation detected in staged changes:")
             for file_path, items in staged_findings.items():
                 print(f"File: {file_path}")
-                for line_num, leak, preview in items:
-                    print(f"  Line ~{line_num}: Prohibited '{leak}' -> {preview[:80]}")
+                for line_num, leak, _preview in items:
+                    print(f"  Line ~{line_num}: {_describe_violation_category(leak)} (redacted)")
             return 1
         print("✅ Staged changes are 100% clean of prohibited data or secrets.")
         return 0
@@ -890,7 +908,10 @@ def check_privacy(
             print("\n❌ [SECURITY ERROR] Prohibited data or secrets detected in git history:")
             print("No compromised commit may stay in git history under GDPR & LOPDGDD.")
             for commit_hash, loc, leak in history_findings:
-                print(f"  Commit {commit_hash} ({loc}): Prohibited '{leak}'")
+                print(
+                    f"  Commit {commit_hash} ({loc}): "
+                    f"{_describe_violation_category(leak)} (redacted)"
+                )
 
     if has_violations:
         print("\nPlease remove or anonymize all detected violations before committing.\n")

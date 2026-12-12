@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 import openpyxl
+import pytest
 
 from src.security import (
     check_privacy,
@@ -481,3 +482,39 @@ def test_security_cli_main_and_scan_flag(tmp_path: Path) -> None:
     dirty_file.write_text(f"KEY = '{aws_key}'\n", encoding="utf-8")
     assert main(["--scan", str(dirty_file)]) == 1
     assert main(["--scan", str(tmp_path)]) == 1
+
+
+def test_find_secret_leaks_and_check_privacy_redact_raw_values(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Ensure secret detection and check_privacy console output never log raw secrets or CUPS."""
+    gh_token = "ghp_" + "b" * 36
+    aws_key = "AKIA" + "IOSFODNN7EXAMPLE"
+
+    secret_findings = find_secret_leaks(f"token={gh_token} key={aws_key}")
+    assert secret_findings == [
+        "Secret pattern: AWS access key",
+        "Secret pattern: GitHub token",
+    ]
+    for finding in secret_findings:
+        assert gh_token[:12] not in finding
+        assert aws_key not in finding
+
+    dirty_file = tmp_path / "dirty_log_test.txt"
+    dirty_file.write_text(
+        f"secret={gh_token}\ncups={PROHIBITED_SAMPLE_CUPS}\n",
+        encoding="utf-8",
+    )
+
+    assert check_privacy(scan_path=dirty_file) == 1
+    out_file = capsys.readouterr().out
+    assert "(redacted)" in out_file
+    assert gh_token[:12] not in out_file
+    assert PROHIBITED_SAMPLE_CUPS not in out_file
+
+    assert check_privacy(scan_path=tmp_path) == 1
+    out_dir = capsys.readouterr().out
+    assert "(redacted)" in out_dir
+    assert gh_token[:12] not in out_dir
+    assert PROHIBITED_SAMPLE_CUPS not in out_dir

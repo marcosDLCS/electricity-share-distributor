@@ -1083,22 +1083,27 @@ class DataCurator:
         has_excel: bool,
         cups_configs: dict[str, SupplyPoint],
     ) -> dict[str, object]:
-        """Build lightweight input/config fingerprint for O(1) curated cache validation."""
+        """Build lightweight hashed input/config fingerprint for O(1) curated cache validation."""
         resolved_cups = self._resolve_cups_path()
         cups_entry: dict[str, str] | None = None
         if resolved_cups is not None and resolved_cups.is_file():
+            resolved_path_str = str(resolved_cups.resolve()).encode("utf-8")
             cups_entry = {
-                "path": str(resolved_cups.resolve()),
+                "path_sha256": hashlib.sha256(resolved_path_str).hexdigest(),
                 "sha256": hashlib.sha256(resolved_cups.read_bytes()).hexdigest(),
             }
         default_loc = self.get_default_location(cups_configs)
+        location_sha256: str | None = None
+        if default_loc is not None:
+            loc_bytes = f"{default_loc[0]:.6f},{default_loc[1]:.6f}".encode()
+            location_sha256 = hashlib.sha256(loc_bytes).hexdigest()
         return {
             "schema_version": CURATED_SCHEMA_VERSION,
             "base_name": base_name,
             "delimiter": delimiter,
             "has_excel": has_excel,
             "cups_config": cups_entry,
-            "default_location": list(default_loc) if default_loc is not None else None,
+            "location_sha256": location_sha256,
             "consumption_files": self._stat_directory_files(
                 self.consumption_dir, (".csv",), recursive=True
             ),
@@ -1124,7 +1129,7 @@ class DataCurator:
             "base_name",
             "delimiter",
             "cups_config",
-            "default_location",
+            "location_sha256",
             "consumption_files",
             "generation_files",
             "weather_files",
