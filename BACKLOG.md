@@ -27,7 +27,6 @@ This document tracks prioritized, actionable improvement tasks for **Electricity
 
 | ID | Priority | Category | Strategic Pillar | Task |
 | :--- | :--- | :--- | :--- | :--- |
-| `COH-1` | `P1` | `Cohesion` | Data Accuracy & Simplicity | Unify Raw-vs-Derived Provenance & Consolidate Duplicated Domain Helpers |
 | `SIM-1` | `P1` | `Simplicity` | Simplicity | Prune Legacy Curation Fallbacks & Eliminate Bare `Any` Types |
 | `SIM-2` | `P1` | `Simplicity` | Data Accuracy & Simplicity | Defer Display Rounding Strictly to Presentation & Remove Premature Truncation |
 | `ARCH-2` | `P2` | `Architecture` | Performance | Make Curation Datasets DataFrame-Backed & Vectorize Remaining Export Loops |
@@ -72,14 +71,6 @@ This document tracks prioritized, actionable improvement tasks for **Electricity
 ---
 
 ## 🔗 Cohesion
-
-### `COH-1` (`P1`) — Unify Raw-vs-Derived Provenance & Consolidate Duplicated Domain Helpers
-- **Goal:** Keep raw metered facts strictly separated from reconciled/modeled calculations across the pipeline and eliminate duplicated rounding, calendar, and weather-fallback logic.
-- **Target Components:** `src/curation/curator.py` (`curate`), `src/curation/models.py` (`ESD_COLUMNS`, `CuratedCupsReading`), `src/optimization/efficiency.py` (`calculate_solar_efficiency`), `src/optimization/engine.py` (`_round_betas`, `is_complete_month`), `src/presentation/story_data.py` (`_hare_niemeyer_percentages`), `src/presentation/export.py`, `docs/GUIDE_EN.md`, `docs/GUIDE_ES.md`, and `tests/`.
-- **Acceptance Criteria:**
-  1. Primary-CUPS behind-the-meter reconciliation never overwrites raw DATADIS consumption silently—expose explicit raw vs. reconciled fields (e.g., `raw_consumption`, `reconciled`) in `esd.csv`.
-  2. Emit blank/`None` for `solar_efficiency` when weather data is missing rather than silently substituting clear-sky `0%` cloud cover and `20 °C`.
-  3. Consolidate Hare-Niemeyer rounding and calendar-completeness checks into single shared utilities used across optimization, export, and presentation, with synchronized updates to `docs/GUIDE_EN.md` and `docs/GUIDE_ES.md`.
 
 ### `COH-2` (`P2`) — Modularize the 3,450-Line `story_report.py` Monolith into Focused Submodules
 - **Goal:** Break down oversized presentation modules and redundant export wrappers into clean, single-responsibility units for effortless maintenance.

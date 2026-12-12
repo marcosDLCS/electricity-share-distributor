@@ -69,18 +69,19 @@ def test_calculate_solar_efficiency_diurnal_angle() -> None:
 
 
 def test_calculate_solar_efficiency_clamping_and_robustness() -> None:
-    """Test boundary conditions, NaNs, and bounds clamping (1 to 100)."""
-    # Missing / None values use sensible defaults
-    score_none = calculate_solar_efficiency(month=6, hour=13, temperature=None, cloud_cover=None)
-    assert isinstance(score_none, int)
-    assert 80 <= score_none <= 100
+    """Test boundary conditions, missing weather returning None, and bounds clamping (1 to 100)."""
+    # Missing / None values return None instead of fabricating clear-sky defaults
+    assert calculate_solar_efficiency(month=6, hour=13, temperature=None, cloud_cover=None) is None
+    assert calculate_solar_efficiency(month=6, hour=13, temperature=20.0, cloud_cover=None) is None
+    assert calculate_solar_efficiency(month=6, hour=13, temperature=None, cloud_cover=0) is None
 
-    # NaN values handled gracefully
-    score_nan = calculate_solar_efficiency(
-        month=6, hour=13, temperature=float("nan"), cloud_cover=float("nan")
+    # NaN values return None
+    assert (
+        calculate_solar_efficiency(
+            month=6, hour=13, temperature=float("nan"), cloud_cover=float("nan")
+        )
+        is None
     )
-    assert isinstance(score_nan, int)
-    assert 80 <= score_nan <= 100
 
     # Extreme theoretical limits clamp between 1 and 100
     score_extreme_hot = calculate_solar_efficiency(
@@ -153,23 +154,80 @@ def test_calculate_solar_efficiency_vectorized_matches_scalar() -> None:
 
     vec_out = calculate_solar_efficiency(months, hours, temperature=temps, cloud_cover=clouds)
     assert isinstance(vec_out, np.ndarray)
-    assert np.issubdtype(vec_out.dtype, np.integer)
+    assert np.issubdtype(vec_out.dtype, np.floating)
 
-    scalar_out = [
-        calculate_solar_efficiency(
+    for idx, (m, h, t, c) in enumerate(zip(months, hours, temps, clouds, strict=True)):
+        expected = calculate_solar_efficiency(
             month=int(m),
             hour=int(h),
             temperature=None if np.isnan(t) else float(t),
             cloud_cover=None if np.isnan(c) else float(c),
         )
-        for m, h, t, c in zip(months, hours, temps, clouds, strict=True)
-    ]
-    assert vec_out.tolist() == scalar_out
+        if expected is None:
+            assert np.isnan(vec_out[idx])
+        else:
+            assert int(vec_out[idx]) == expected
 
-    # Also test None temperature/cloud_cover with array month/hour
+    # Missing weather arrays emit all-NaN
     vec_none = calculate_solar_efficiency(months, hours, temperature=None, cloud_cover=None)
-    scalar_none = [
-        calculate_solar_efficiency(month=int(m), hour=int(h))
-        for m, h in zip(months, hours, strict=True)
+    assert np.all(np.isnan(vec_none))
+
+
+def test_hourly_optimization_missing_weather_emits_blank_solar_efficiency(tmp_path: Path) -> None:
+    """Emit NA/blank solar_efficiency for sunlit hours without weather data while keeping 0 at night."""
+    from src.presentation.export import ReportExporter
+
+    cups = ["ES0021000000000001AA"]
+    timestamps = [
+        "2026-05-01 02:00:00",
+        "2026-05-01 12:00:00",
     ]
-    assert vec_none.tolist() == scalar_none
+    df = pd.DataFrame(
+        {
+            cups[0]: [1.5, 2.0],
+            "generation_kwh": [0.0, 10.0],
+        },
+        index=timestamps,
+    )
+    summary = IngestionSummary(
+        cups_count=1,
+        cups_list=cups,
+        consumption_files_loaded=1,
+        generation_files_loaded=1,
+        start_time=timestamps[0],
+        end_time=timestamps[-1],
+        total_hours=2,
+    )
+    dataset = AlignedDataset(data=df, cups_list=cups, metadata=summary)
+    opt = DistributionOptimizer.compute_hourly_optimization(dataset)
+    ts_df = opt.time_series_df
+
+    assert ts_df.loc[ts_df["timestamp"] == timestamps[0], "solar_efficiency"].iloc[0] == 0
+    assert pd.isna(ts_df.loc[ts_df["timestamp"] == timestamps[1], "solar_efficiency"].iloc[0])
+
+    from src.optimization.models import CommunityMonthlyMetrics, OptimizationResult
+
+    dummy_tot = CommunityMonthlyMetrics(
+        month="Total",
+        strategy="optimal",
+        total_consumption_kwh=3.5,
+        total_generation_kwh=10.0,
+        total_self_consumed_kwh=2.0,
+        total_surplus_kwh=8.0,
+        total_grid_demand_kwh=1.5,
+        self_consumption_rate=20.0,
+        solar_coverage_rate=57.1,
+        beta_sum=1.0,
+    )
+    opt_res = OptimizationResult(
+        strategy="optimal",
+        monthly_results=[],
+        total_summary=dummy_tot,
+        baselines={},
+        cups_list=cups,
+        hourly_result=opt,
+    )
+    csv_path = ReportExporter(output_dir=tmp_path).export_hourly_shares_csv(opt_res)
+    lines = csv_path.read_text(encoding="utf-8").strip().splitlines()
+    assert lines[1].endswith(";0")
+    assert lines[2].endswith(";")

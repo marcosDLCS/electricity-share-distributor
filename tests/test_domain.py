@@ -135,3 +135,48 @@ def test_parse_share_fraction() -> None:
 
     with pytest.raises(TypeError, match="Invalid share value type"):
         parse_share_fraction([0.25])  # type: ignore[arg-type]
+
+
+def test_domain_hare_niemeyer_rounding_and_percentages() -> None:
+    """Verify shared Hare-Niemeyer rounding and percentage utilities."""
+    import numpy as np
+
+    from src.domain import hare_niemeyer_percentages, hare_niemeyer_round
+
+    w = hare_niemeyer_round(np.array([1.0, 1.0, 1.0]), precision=0)
+    assert np.isclose(np.sum(w), 1.0)
+    assert sorted((w * 100).round().tolist()) == [33.0, 33.0, 34.0]
+
+    mat = hare_niemeyer_round(np.array([[0.0, 0.0], [2.0, 1.0]]), precision=1, min_floor=0.01)
+    assert np.allclose(np.sum(mat, axis=1), 1.0)
+    assert np.all(mat >= 0.01)
+
+    assert hare_niemeyer_percentages([0.0, 0.0, 0.0], decimals=1) == [0.0, 0.0, 0.0]
+    pcts = hare_niemeyer_percentages([1.0, 1.0, 1.0], decimals=1)
+    assert sum(pcts) == pytest.approx(100.0)
+    assert pcts == [33.4, 33.3, 33.3]
+
+
+def test_domain_calendar_completeness_helpers() -> None:
+    """Verify shared month and fortnight completeness classification helpers."""
+    import pandas as pd
+
+    from src.domain import (
+        classify_fortnight_status,
+        classify_month_status,
+        is_complete_fortnight_index,
+        is_complete_month_index,
+    )
+
+    assert classify_month_status(2026, 5, 0, 0, 0, 0) == ("no_data", (0, 31))
+    assert classify_month_status(2026, 5, 31, 1, 31, 744) == ("complete", (31, 31))
+    assert classify_month_status(2026, 5, 10, 1, 10, 240) == ("incomplete", (10, 31))
+
+    assert classify_fortnight_status(2026, 5, 1, 15, 1, 15, 360) == ("complete", (15, 15))
+    assert classify_fortnight_status(2026, 5, 2, 16, 16, 31, 384) == ("complete", (16, 16))
+    assert classify_fortnight_status(2026, 5, 2, 10, 16, 25, 240) == ("incomplete", (10, 16))
+
+    idx_may = pd.date_range("2026-05-01 00:00:00", "2026-05-31 23:00:00", freq="h")
+    assert is_complete_month_index(idx_may, 2026, 5) is True
+    assert is_complete_fortnight_index(idx_may[idx_may.day <= 15], 2026, 5, 1) is True
+    assert is_complete_fortnight_index(idx_may[idx_may.day >= 20], 2026, 5, 2) is False

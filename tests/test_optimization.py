@@ -494,11 +494,10 @@ def test_compute_hourly_optimization() -> None:
     ]
     assert list(ts_df.columns) == expected_cols
 
-    # Check that solar_efficiency is integer (1-100) for hours with generation and 0 for zero generation
+    # Check that solar_efficiency is NA for sunlit hours without weather data and 0 for zero generation
     for _, row in ts_df.iterrows():
         if row["generation_kwh"] > 0:
-            assert int(row["solar_efficiency"]) == row["solar_efficiency"]
-            assert 1 <= row["solar_efficiency"] <= 100
+            assert pd.isna(row["solar_efficiency"])
         else:
             assert row["solar_efficiency"] == 0
 

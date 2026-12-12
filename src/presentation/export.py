@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING, Any, Final
 import numpy as np
 import pandas as pd
 
+from src.domain.calendar import classify_fortnight_status, classify_month_status
 from src.ingestion.csv_utils import clean_numeric_series
 from src.ingestion.schema import AlignedDataset, IngestionSummary
 from src.optimization.models import OptimizationResult
 from src.presentation.story_data import (
-    _classify_month_status,
     _extract_calendar_columns,
     _fallback_year_from_summary,
     parse_month_int,
@@ -80,35 +80,6 @@ def _sanitize_dataframe_strings(df: pd.DataFrame) -> pd.DataFrame:
 def get_export_timestamp() -> str:
     """Generate standardized export timestamp string: YYYYMMDD_HHMMSS."""
     return datetime.now().strftime("%Y%m%d_%H%M%S")
-
-
-def _classify_fortnight_status(
-    year: int,
-    month: int,
-    fortnight: int,
-    unique_days: int,
-    min_day: int,
-    max_day: int,
-    unique_hours: int,
-) -> tuple[str, tuple[int, int]]:
-    """Classify a year-month-fortnight as 'no_data', 'complete', or 'incomplete' using the 90% rule."""
-    days_in_month = calendar.monthrange(year, month)[1]
-    if fortnight == 1:
-        expected_start, expected_end, days_in_fn = 1, 15, 15
-    else:
-        expected_start, expected_end, days_in_fn = 16, days_in_month, days_in_month - 15
-
-    if unique_days <= 0 or unique_hours <= 0:
-        return "no_data", (0, days_in_fn)
-
-    expected_hours = days_in_fn * 24
-    is_complete = (
-        min_day <= expected_start + 1
-        and max_day >= expected_end - 1
-        and unique_days >= int(days_in_fn * 0.90)
-        and unique_hours >= int(expected_hours * 0.90)
-    )
-    return ("complete" if is_complete else "incomplete"), (unique_days, days_in_fn)
 
 
 def _extract_generation_source_df(
@@ -215,6 +186,8 @@ class ReportExporter:
         df_out = _sanitize_dataframe_strings(df)
         if "is_weekend" in df_out.columns:
             df_out["is_weekend"] = df_out["is_weekend"].astype(bool).map({True: "✅", False: "❌"})
+        if "reconciled" in df_out.columns:
+            df_out["reconciled"] = df_out["reconciled"].astype(bool).map({True: "✅", False: "❌"})
         if "is_day" in df_out.columns:
             df_out["is_day"] = (
                 df_out["is_day"]
@@ -250,7 +223,9 @@ class ReportExporter:
             "cups_id": "1A535C",
             "use": "1A535C",
             # 3. Electricity demand & community consumption: Warm Terracotta
+            "raw_consumption": "9C5B28",
             "consumption": "9C5B28",
+            "reconciled": "9C5B28",
             "community_demand": "9C5B28",
             # 4. Solar PV generation & balance: Solar Emerald Forest
             "generation": "2D6A4F",
@@ -274,7 +249,9 @@ class ReportExporter:
             "is_weekend": 12,
             "cups_id": 24,
             "use": 24,
+            "raw_consumption": 16,
             "consumption": 14,
+            "reconciled": 12,
             "community_demand": 18,
             "generation": 14,
             "self_consumption": 18,
@@ -325,6 +302,7 @@ class ReportExporter:
                 "hour",
                 "day_of_week",
                 "is_weekend",
+                "reconciled",
                 "cloud_cover",
                 "weather_code",
                 "is_day",
@@ -814,7 +792,7 @@ class ReportExporter:
                 for (yr_raw, m_raw), row in grouped.iterrows():
                     yr = int(yr_raw)
                     m_int = int(m_raw)
-                    status, (days_obs, days_in_m) = _classify_month_status(
+                    status, (days_obs, days_in_m) = classify_month_status(
                         yr,
                         m_int,
                         int(row["unique_days"]),
@@ -932,7 +910,7 @@ class ReportExporter:
                     yr = int(yr_raw)
                     m_int = int(m_raw)
                     fn_int = int(fn_raw)
-                    status, (days_obs, days_in_fn) = _classify_fortnight_status(
+                    status, (days_obs, days_in_fn) = classify_fortnight_status(
                         yr,
                         m_int,
                         fn_int,

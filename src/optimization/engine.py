@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import calendar
-
 import numpy as np
 import pandas as pd
 
+from src.domain.calendar import is_complete_fortnight_index, is_complete_month_index
 from src.domain.exceptions import (
     EsdError as EsdError,
 )
@@ -14,6 +13,7 @@ from src.domain.exceptions import (
     OptimizationError as OptimizationError,
 )
 from src.domain.models import BylawConstraints
+from src.domain.rounding import hare_niemeyer_round
 from src.ingestion.schema import AlignedDataset
 from src.optimization.efficiency import calculate_solar_efficiency
 from src.optimization.models import (
@@ -195,116 +195,25 @@ class DistributionOptimizer:
         cups_list: list[str] | None = None,
         constraints: BylawConstraints | None = None,
     ) -> np.ndarray:
-        """Round 1D (N,) or 2D (T, N) coefficients via vectorized Hare-Niemeyer largest remainder.
-
-        Guarantees per row that:
-          1. sum(round(betas * 100, precision)) == 100.0 exactly
-          2. sum(betas) == 1.0000 exactly
-          3. All betas >= 0.0 and respect bylaw constraints (min_share, max_share).
-        """
-        arr = np.asarray(betas, dtype=float)
-        was_1d = arr.ndim == 1
-        mat = np.atleast_2d(arr)
-        t_rows, n = mat.shape
-        if t_rows == 0 or n == 0:
-            return arr
-
-        # Scale factor for target precision:
-        # precision=0 -> scale=100, precision=1 -> scale=1000, precision=2 -> scale=10000
-        scale = 100 * (10**precision)
-
-        # Normalize raw betas per row to sum to 1.0 before rounding
-        row_sums = np.sum(mat, axis=1, keepdims=True)
-        norm_mat = np.where(row_sums > 0, mat / np.where(row_sums > 0, row_sums, 1.0), 1.0 / n)
-
-        exact_alloc = norm_mat * scale
-        floors = np.floor(exact_alloc).astype(int)
-        remainders = exact_alloc - floors
-
-        min_floor_units = max(1, round(0.01 * scale))
-        lower_units = np.full(n, min_floor_units, dtype=int)
-        upper_units = np.full(n, scale, dtype=int)
+        """Round 1D (N,) or 2D (T, N) coefficients via vectorized Hare-Niemeyer largest remainder."""
+        lower_bounds: np.ndarray | None = None
+        upper_bounds: np.ndarray | None = None
         if constraints and constraints.is_active and cups_list:
+            n = len(cups_list)
+            lower_bounds = np.empty(n, dtype=float)
+            upper_bounds = np.empty(n, dtype=float)
             for i, c in enumerate(cups_list):
                 l_b, u_b = constraints.get_bounds(c)
-                l_b = max(0.01, l_b)
-                lower_units[i] = max(min_floor_units, int(np.floor(round(l_b * scale, 6))))
-                upper_units[i] = int(np.ceil(round(u_b * scale, 6)))
-
-        # Clamp initial floors to regulatory / bylaw bounds
-        floors = np.clip(floors, lower_units, upper_units)
-        deficits = scale - np.sum(floors, axis=1)
-
-        # Allocate positive deficits to largest remainders not at upper_units
-        while True:
-            pos_rows = np.where(deficits > 0)[0]
-            if len(pos_rows) == 0:
-                break
-            sub_floors = floors[pos_rows]
-            eligible = sub_floors < upper_units
-            elig_counts = np.sum(eligible, axis=1)
-            no_elig = elig_counts == 0
-            if np.any(no_elig):
-                eligible = np.where(no_elig[:, np.newaxis], True, eligible)
-                elig_counts = np.where(no_elig, n, elig_counts)
-
-            sub_exact = exact_alloc[pos_rows]
-            sub_rem = remainders[pos_rows]
-
-            c1 = np.argsort(-sub_exact, axis=1, kind="mergesort")
-            c2 = np.take_along_axis(
-                c1,
-                np.argsort(-np.take_along_axis(sub_rem, c1, axis=1), axis=1, kind="mergesort"),
-                axis=1,
-            )
-            order = np.take_along_axis(
-                c2,
-                np.argsort(~np.take_along_axis(eligible, c2, axis=1), axis=1, kind="mergesort"),
-                axis=1,
-            )
-            k_p = np.minimum(deficits[pos_rows], elig_counts)
-            p_idx, pos_idx = np.where(np.arange(n)[np.newaxis, :] < k_p[:, np.newaxis])
-            np.add.at(floors, (pos_rows[p_idx], order[p_idx, pos_idx]), 1)
-            deficits[pos_rows] -= k_p
-
-        # Deduct negative deficits from smallest remainders above lower_units
-        while True:
-            neg_rows = np.where(deficits < 0)[0]
-            if len(neg_rows) == 0:
-                break
-            sub_floors = floors[neg_rows]
-            eligible = sub_floors > lower_units
-            elig_counts = np.sum(eligible, axis=1)
-            has_elig = elig_counts > 0
-            if not np.any(has_elig):
-                break
-            if not np.all(has_elig):
-                neg_rows = neg_rows[has_elig]
-                sub_floors = sub_floors[has_elig]
-                eligible = eligible[has_elig]
-                elig_counts = elig_counts[has_elig]
-
-            sub_exact = exact_alloc[neg_rows]
-            sub_rem = remainders[neg_rows]
-
-            c1 = np.argsort(sub_exact, axis=1, kind="mergesort")
-            c2 = np.take_along_axis(
-                c1,
-                np.argsort(np.take_along_axis(sub_rem, c1, axis=1), axis=1, kind="mergesort"),
-                axis=1,
-            )
-            order = np.take_along_axis(
-                c2,
-                np.argsort(~np.take_along_axis(eligible, c2, axis=1), axis=1, kind="mergesort"),
-                axis=1,
-            )
-            k_n = np.minimum(-deficits[neg_rows], elig_counts)
-            p_idx, pos_idx = np.where(np.arange(n)[np.newaxis, :] < k_n[:, np.newaxis])
-            np.add.at(floors, (neg_rows[p_idx], order[p_idx, pos_idx]), -1)
-            deficits[neg_rows] += k_n
-
-        rounded_betas = floors / scale
-        return rounded_betas[0] if was_1d else rounded_betas
+                lower_bounds[i] = max(0.01, l_b)
+                upper_bounds[i] = u_b
+        return hare_niemeyer_round(
+            betas,
+            precision=precision,
+            lower_bounds=lower_bounds,
+            upper_bounds=upper_bounds,
+            min_floor=0.01,
+            zero_strategy="uniform",
+        )
 
     @classmethod
     def calculate_betas(
@@ -458,42 +367,17 @@ class DistributionOptimizer:
 
     @staticmethod
     def is_complete_month(df: pd.DataFrame, year: int, month: int) -> bool:
-        """Determine whether an aligned dataset for a year-month constitutes a complete month.
-
-        A month is considered complete if:
-        1. It spans across the month (earliest day <= 2 and latest day >= days_in_month - 1).
-        2. At least 90% of the calendar days in the month are represented.
-        3. Total hourly readings cover at least 90% of expected hours in the month.
-        """
+        """Determine whether an aligned dataset for a year-month constitutes a complete month."""
         if df.empty:
             return False
-
-        days_in_month = calendar.monthrange(year, month)[1]
-        ts_days = pd.to_datetime(df.index).day
-        unique_days = ts_days.unique()
-
-        if min(unique_days) > 2 or max(unique_days) < days_in_month - 1:
-            return False
-
-        if len(unique_days) < int(days_in_month * 0.90):
-            return False
-
-        expected_hours = days_in_month * 24
-        if len(df) < int(expected_hours * 0.90):
-            return False
-
-        return True
+        return is_complete_month_index(df.index, year, month)
 
     @staticmethod
     def is_complete_fortnight(df: pd.DataFrame, year: int, month: int, fortnight: int) -> bool:
-        """Determine whether an aligned dataset for a year-month-fortnight is complete (>= 90% hours)."""
-        if df.empty or fortnight not in (1, 2):
+        """Determine whether an aligned dataset for a year-month-fortnight is complete."""
+        if df.empty:
             return False
-
-        days_in_month = calendar.monthrange(year, month)[1]
-        days_in_fortnight = 15 if fortnight == 1 else (days_in_month - 15)
-        expected_hours = days_in_fortnight * 24
-        return len(df) >= int(expected_hours * 0.90)
+        return is_complete_fortnight_index(df.index, year, month, fortnight)
 
     @classmethod
     def _collect_calendar_month_dfs(
@@ -978,7 +862,8 @@ class DistributionOptimizer:
             )
 
         # Precompute solar efficiency index in a single vectorized call across sunlit timestamps
-        efficiencies = np.zeros(t_steps, dtype=int)
+        # (leaving NaN when weather data is unavailable instead of substituting clear-sky defaults)
+        efficiencies = np.full(t_steps, np.nan, dtype=float)
         temp_arr = (
             pd.to_numeric(aligned_df["temperature"], errors="coerce").to_numpy(dtype=float)
             if "temperature" in aligned_df.columns
@@ -992,12 +877,15 @@ class DistributionOptimizer:
         months = dt_index.month.to_numpy()
         hours = dt_index.hour.to_numpy()
 
-        if np.any(sun_mask):
+        known_night_mask = (~np.isnan(g_arr)) & (~sun_mask)
+        efficiencies[known_night_mask] = 0.0
+
+        if np.any(sun_mask) and temp_arr is not None and cloud_arr is not None:
             efficiencies[sun_mask] = calculate_solar_efficiency(
                 month=months[sun_mask],
                 hour=hours[sun_mask],
-                temperature=temp_arr[sun_mask] if temp_arr is not None else None,
-                cloud_cover=cloud_arr[sun_mask] if cloud_arr is not None else None,
+                temperature=temp_arr[sun_mask],
+                cloud_cover=cloud_arr[sun_mask],
             )
 
         uses_list = [cups_uses.get(c, "") for c in cups_list]
@@ -1040,7 +928,7 @@ class DistributionOptimizer:
                 "generation_kwh": np.repeat(np.round(g_arr, 4), n_cups),
                 "share_pct": actual_shares,
                 "estimated_share_pct": est_shares,
-                "solar_efficiency": np.repeat(efficiencies, n_cups),
+                "solar_efficiency": pd.array(np.repeat(efficiencies, n_cups), dtype="Int64"),
             }
         )
 

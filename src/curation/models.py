@@ -66,7 +66,9 @@ ESD_COLUMNS: Final[tuple[str, ...]] = (
     "is_weekend",
     "cups_id",
     "use",
+    "raw_consumption",
     "consumption",
+    "reconciled",
     "community_demand",
     "generation",
     "self_consumption",
@@ -555,7 +557,8 @@ class CuratedCupsReading:
     Attributes:
         id: CUPS identifier code.
         use: Functional description (e.g. 'piscina', 'Aerotermia').
-        consumption: Electricity consumption value (in kWh, matching generation units).
+        consumption: Reconciled electricity consumption value (in kWh, matching generation units).
+        raw_consumption: Verbatim DATADIS consumption prior to primary-CUPS reconciliation (in kWh).
         primary: Whether this CUPS is the primary point directly connected to the solar plant.
         reconciled: Whether this reading was reconciled/corrected from the PV generation meter.
         self_consumption: PV physical instantaneous self-consumed electricity in this hour (in kWh).
@@ -566,6 +569,7 @@ class CuratedCupsReading:
     id: str
     use: str
     consumption: float | int | None
+    raw_consumption: float | int | None = None
     primary: bool = False
     reconciled: bool = False
     self_consumption: float | int | None = 0
@@ -628,7 +632,7 @@ class CuratedDataset:
 
         Columns are grouped logically by analytical role:
         1. Temporal coordinates: timestamp, year, month, day, hour, day_of_week, is_weekend
-        2. Individual consumer: cups_id, use, consumption
+        2. Individual consumer: cups_id, use, raw_consumption, consumption, reconciled
         3. Community & solar balance: community_demand, generation, self_consumption, exported_energy, imported_energy
         4. Weather context: temperature, cloud_cover, weather_code, is_day
         """
@@ -639,7 +643,9 @@ class CuratedDataset:
         ts_col: list[str] = []
         cups_col: list[str] = []
         use_col: list[str] = []
+        raw_cons_col: list[float | int | None] = []
         cons_col: list[float | int | None] = []
+        rec_col: list[bool] = []
         comm_col: list[float | int | None] = []
         gen_col: list[float | int | None] = []
         sc_col: list[float | int | None] = []
@@ -662,7 +668,9 @@ class CuratedDataset:
                 ts_col.append(ts)
                 cups_col.append(c.id)
                 use_col.append(c.use)
+                raw_cons_col.append(c.raw_consumption)
                 cons_col.append(c.consumption)
+                rec_col.append(bool(c.reconciled))
                 comm_col.append(comm)
                 gen_col.append(gen)
                 sc_col.append(c.self_consumption)
@@ -681,7 +689,9 @@ class CuratedDataset:
                 "timestamp": ts_col,
                 "cups_id": cups_col,
                 "use": use_col,
+                "raw_consumption": raw_cons_col,
                 "consumption": cons_col,
+                "reconciled": rec_col,
                 "community_demand": comm_col,
                 "generation": gen_col,
                 "self_consumption": sc_col,

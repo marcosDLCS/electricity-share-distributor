@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING, Final
 import numpy as np
 import pandas as pd
 
+from src.domain.calendar import classify_month_status
+from src.domain.rounding import hare_niemeyer_percentages
 from src.ingestion.csv_utils import clean_numeric_series
-from src.optimization.efficiency import calculate_solar_efficiency
 
 if TYPE_CHECKING:
     from src.domain.models import SupplyPoint
@@ -51,55 +52,6 @@ def parse_month_int(m_str: str) -> int:
         return max(1, min(12, val))
     except ValueError, TypeError:
         return 6
-
-
-def _hare_niemeyer_percentages(values: list[float], decimals: int = 1) -> list[float]:
-    """Round non-negative numbers into percentages summing strictly to 100.0 (or 0.0 if total == 0)."""
-    if not values:
-        return []
-    total = sum(max(0.0, float(v)) for v in values)
-    if total <= 0.0:
-        return [0.0] * len(values)
-
-    scale = 100 * (10**decimals)
-    exact = [max(0.0, float(v)) / total * scale for v in values]
-    floors = [int(x) for x in exact]
-    remainders = [x - f for x, f in zip(exact, floors, strict=True)]
-    deficit = scale - sum(floors)
-
-    if deficit > 0:
-        order = sorted(
-            range(len(values)),
-            key=lambda i: (-remainders[i], -exact[i], i),
-        )
-        for idx in order[:deficit]:
-            floors[idx] += 1
-
-    divisor = float(10**decimals)
-    return [f / divisor for f in floors]
-
-
-def _classify_month_status(
-    year: int,
-    month: int,
-    unique_days: int,
-    min_day: int,
-    max_day: int,
-    unique_hours: int,
-) -> tuple[str, tuple[int, int]]:
-    """Classify a year-month as 'no_data', 'complete', or 'incomplete' using the 90% rule."""
-    days_in_month = calendar.monthrange(year, month)[1]
-    if unique_days <= 0 or unique_hours <= 0:
-        return "no_data", (0, days_in_month)
-
-    expected_hours = days_in_month * 24
-    is_complete = (
-        min_day <= 2
-        and max_day >= days_in_month - 1
-        and unique_days >= int(days_in_month * 0.90)
-        and unique_hours >= int(expected_hours * 0.90)
-    )
-    return ("complete" if is_complete else "incomplete"), (unique_days, days_in_month)
 
 
 @dataclass(frozen=True, slots=True)
@@ -390,8 +342,10 @@ def calculate_hourly_prevision(
     }
 
 
-def calculate_monthly_efficiency(opt_result: OptimizationResult) -> list[dict[str, str | float]]:
-    """Calculate average and peak solar efficiency index per calendar month."""
+def calculate_monthly_efficiency(
+    opt_result: OptimizationResult,
+) -> list[dict[str, str | float | None]]:
+    """Calculate average and peak solar efficiency index per calendar month (None if unavailable)."""
     active_months = [m for m in opt_result.monthly_results if m.has_data]
     active_m_strs = (
         [f"{i:02d}" for i in range(1, 13)]
@@ -406,10 +360,11 @@ def calculate_monthly_efficiency(opt_result: OptimizationResult) -> list[dict[st
         and "solar_efficiency" in opt_result.hourly_result.time_series_df.columns
     )
 
-    points: list[dict[str, str | float]] = []
+    points: list[dict[str, str | float | None]] = []
     if has_hourly and opt_result.hourly_result is not None:
         df = opt_result.hourly_result.time_series_df
         sun_df = df[df["generation_kwh"] > 1e-6] if "generation_kwh" in df.columns else df
+        sun_df = sun_df.dropna(subset=["solar_efficiency"])
         m_stats = (
             sun_df.groupby(sun_df["timestamp"].str.slice(5, 7), sort=False)["solar_efficiency"].agg(
                 ["mean", "max"]
@@ -426,38 +381,36 @@ def calculate_monthly_efficiency(opt_result: OptimizationResult) -> list[dict[st
                 if m_2d in m_stats.index:
                     row = m_stats.loc[m_2d]
                 else:
-                    if ym_stats is None:
+                    if ym_stats is None and not sun_df.empty:
                         ym_stats = sun_df.groupby(sun_df["timestamp"].str.slice(0, 7), sort=False)[
                             "solar_efficiency"
                         ].agg(["mean", "max"])
-                    if m_str in ym_stats.index:
+                    if ym_stats is not None and m_str in ym_stats.index:
                         row = ym_stats.loc[m_str]
 
-            if row is not None:
-                avg_eff = float(row["mean"])
-                peak_eff = float(row["max"])
-            else:
-                avg_eff = float(
-                    sum(calculate_solar_efficiency(m_int, h) for h in range(8, 19)) / 11.0
+            if row is not None and pd.notna(row["mean"]) and pd.notna(row["max"]):
+                points.append(
+                    {
+                        "month": m_str,
+                        "avg_eff": round(float(row["mean"]), 1),
+                        "peak_eff": round(float(row["max"]), 1),
+                    }
                 )
-                peak_eff = float(calculate_solar_efficiency(m_int, 13))
-            points.append(
-                {
-                    "month": m_str,
-                    "avg_eff": round(avg_eff, 1),
-                    "peak_eff": round(peak_eff, 1),
-                }
-            )
+            else:
+                points.append(
+                    {
+                        "month": m_str,
+                        "avg_eff": None,
+                        "peak_eff": None,
+                    }
+                )
     else:
         for m_str in active_m_strs:
-            m_int = parse_month_int(m_str)
-            avg_eff = float(sum(calculate_solar_efficiency(m_int, h) for h in range(8, 19)) / 11.0)
-            peak_eff = float(calculate_solar_efficiency(m_int, 13))
             points.append(
                 {
                     "month": m_str,
-                    "avg_eff": round(avg_eff, 1),
-                    "peak_eff": round(peak_eff, 1),
+                    "avg_eff": None,
+                    "peak_eff": None,
                 }
             )
     return points
@@ -561,7 +514,7 @@ def _series_map_from_grouped(
             if (yr, m) in grouped.index:
                 row = grouped.loc[(yr, m)]
                 val = round(float(row["sum_kwh"]), 2)
-                status, day_pair = _classify_month_status(
+                status, day_pair = classify_month_status(
                     yr,
                     m,
                     int(row["unique_days"]),
@@ -1293,7 +1246,7 @@ def _build_weather_history(
             min_day = int(m_df["_day"].min())
             max_day = int(m_df["_day"].max())
             unique_hours = int(m_df["_ts_key"].nunique())
-            status, day_pair = _classify_month_status(
+            status, day_pair = classify_month_status(
                 yr, m, unique_days, min_day, max_day, unique_hours
             )
             statuses.append(status)
@@ -1601,7 +1554,7 @@ def build_story_context(
         key=lambda c: (-raw_ref_totals.get(c, 0.0), cups_uses.get(c, "").lower(), c),
     )
     sorted_vals = [raw_ref_totals.get(c, 0.0) for c in sorted_cups]
-    share_pcts = _hare_niemeyer_percentages(sorted_vals, decimals=1)
+    share_pcts = hare_niemeyer_percentages(sorted_vals, decimals=1)
 
     cups_colors: dict[str, str] = {
         cid: CUPS_PALETTE[idx % len(CUPS_PALETTE)] for idx, cid in enumerate(sorted_cups)

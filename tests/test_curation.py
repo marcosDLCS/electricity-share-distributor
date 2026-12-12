@@ -269,13 +269,15 @@ def test_curation_reconciliation_fake_zeros(tmp_path: Path) -> None:
     pri_reading = next(c for c in rec.cups if c.id == pri_cups)
     sec_reading = next(c for c in rec.cups if c.id == sec_cups)
 
-    # Primary reading was fake zero (0.0 in DATADIS) -> reconciled to 8.5 from Huawei!
+    # Primary reading was fake zero (0.0 in DATADIS) -> reconciled to 8.5 from Huawei, raw preserved as 0!
+    assert pri_reading.raw_consumption == 0
     assert pri_reading.consumption == 8.5
     assert pri_reading.primary is True
     assert pri_reading.reconciled is True
     assert pri_reading.use == "Aerotermia"
 
     # Secondary reading was 1.0 -> stays 1.0, reconciled is False
+    assert sec_reading.raw_consumption == 1
     assert sec_reading.consumption == 1
     assert sec_reading.primary is False
     assert sec_reading.reconciled is False
@@ -323,14 +325,15 @@ def test_curation_exports_csv(tmp_path: Path) -> None:
     header = csv_lines[0]
     expected_header = (
         "timestamp;year;month;day;hour;day_of_week;is_weekend;"
-        "cups_id;use;consumption;community_demand;generation;self_consumption;"
+        "cups_id;use;raw_consumption;consumption;reconciled;community_demand;generation;self_consumption;"
         "exported_energy;imported_energy;temperature;cloud_cover;weather_code;is_day"
     )
     assert header == expected_header
     assert "hourly_self_consumption" not in header.split(";")
     assert "date" not in header.split(";")
     assert "primary" not in header.split(";")
-    assert "reconciled" not in header.split(";")
+    assert "raw_consumption" in header.split(";")
+    assert "reconciled" in header.split(";")
     assert pri_cups in csv_lines[1]
     assert "Comunidad" in csv_lines[1]
     assert "2026-05-01 00:00:00" in csv_lines[1]
@@ -719,7 +722,8 @@ def test_curation_with_existing_weather_data(tmp_path: Path) -> None:
     assert "weather_code" in df.columns
     assert "is_day" in df.columns
     assert "primary" not in df.columns
-    assert "reconciled" not in df.columns
+    assert "raw_consumption" in df.columns
+    assert "reconciled" in df.columns
     assert float(df["temperature"].iloc[12]) == 18.5
     assert int(df["cloud_cover"].iloc[12]) == 35
     assert int(df["weather_code"].iloc[12]) == 1
@@ -931,15 +935,17 @@ def test_primary_cups_uses_unmodified_raw_inverter_consumption(tmp_path: Path) -
     )
     dataset = curator.curate()
 
-    # Hour 12:00: inverter raw consumption is 8.5
+    # Hour 12:00: inverter raw consumption is 8.5, raw DATADIS was 0
     rec_noon = next(r for r in dataset.records if r.timestamp.endswith(" 12:00:00"))
     pri_reading_noon = next(c for c in rec_noon.cups if c.id == pri_cups)
+    assert pri_reading_noon.raw_consumption == 0
     assert pri_reading_noon.consumption == 8.5
     assert pri_reading_noon.reconciled is True
 
-    # Hour 22:00: inverter raw consumption is 2.0 (not inflated by max(5.0, 2.0))
+    # Hour 22:00: inverter raw consumption is 2.0 (not inflated by max(5.0, 2.0)), raw DATADIS preserved as 5
     rec_night = next(r for r in dataset.records if r.timestamp.endswith(" 22:00:00"))
     pri_reading_night = next(c for c in rec_night.cups if c.id == pri_cups)
+    assert pri_reading_night.raw_consumption == 5
     assert pri_reading_night.consumption == 2
     assert pri_reading_night.reconciled is False
 
@@ -1022,7 +1028,7 @@ def test_curated_csv_semicolon_separator_comma_decimal(tmp_path: Path) -> None:
     header = lines[0]
     expected_header = (
         "timestamp;year;month;day;hour;day_of_week;is_weekend;"
-        "cups_id;use;consumption;community_demand;generation;self_consumption;"
+        "cups_id;use;raw_consumption;consumption;reconciled;community_demand;generation;self_consumption;"
         "exported_energy;imported_energy;temperature;cloud_cover;weather_code;is_day"
     )
     assert header == expected_header
@@ -1031,15 +1037,18 @@ def test_curated_csv_semicolon_separator_comma_decimal(tmp_path: Path) -> None:
     sample_line = lines[1]
     assert ";" in sample_line
     parts = sample_line.split(";")
-    assert len(parts) == 19
+    assert len(parts) == 21
     # Verify no thousand separators (e.g. no '.' within numeric values when ',' is decimal)
-    # Check that consumption, community_demand, generation, and self_consumption parse as float with comma decimal
-    cons_val = float(parts[9].replace(",", "."))
-    comm_val = float(parts[10].replace(",", "."))
-    gen_val = float(parts[11].replace(",", "."))
-    sc_val = float(parts[12].replace(",", "."))
-    exp_val = float(parts[13].replace(",", "."))
-    imp_val = float(parts[14].replace(",", "."))
+    # Check that raw_consumption, consumption, community_demand, generation, and self_consumption parse as float
+    raw_cons_val = float(parts[9].replace(",", "."))
+    cons_val = float(parts[10].replace(",", "."))
+    assert parts[11] in ("True", "False")
+    comm_val = float(parts[12].replace(",", "."))
+    gen_val = float(parts[13].replace(",", "."))
+    sc_val = float(parts[14].replace(",", "."))
+    exp_val = float(parts[15].replace(",", "."))
+    imp_val = float(parts[16].replace(",", "."))
+    assert isinstance(raw_cons_val, float)
     assert isinstance(cons_val, float)
     assert isinstance(comm_val, float)
     assert isinstance(gen_val, float)
@@ -1131,7 +1140,9 @@ def test_curated_dataset_calendar_decomposition_and_community_demand() -> None:
         "is_weekend",
         "cups_id",
         "use",
+        "raw_consumption",
         "consumption",
+        "reconciled",
         "community_demand",
         "generation",
         "self_consumption",
@@ -1307,7 +1318,9 @@ def test_curation_exports_styled_excel(tmp_path: Path) -> None:
         "is_weekend": "002B4C7E",
         "cups_id": "001A535C",
         "use": "001A535C",
+        "raw_consumption": "009C5B28",
         "consumption": "009C5B28",
+        "reconciled": "009C5B28",
         "community_demand": "009C5B28",
         "generation": "002D6A4F",
         "self_consumption": "002D6A4F",
@@ -1319,7 +1332,7 @@ def test_curation_exports_styled_excel(tmp_path: Path) -> None:
         "is_day": "005C4D7D",
     }
 
-    for col in range(1, 20):
+    for col in range(1, 22):
         col_name = str(ws.cell(row=1, column=col).value)
         assert col_name in header_group_expected
         expected_color = header_group_expected[col_name]

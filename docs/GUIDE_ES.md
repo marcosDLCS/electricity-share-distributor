@@ -66,14 +66,14 @@ graph LR
 #### 1. Archivo Maestro CSV Estandarizado (`esd.csv`)
 Estructurado con delimitador `;`, coma `,` decimal y sin separador de miles agrupando cuatro bloques lógicos:
 1. **Coordenadas temporales:** `timestamp`, `year`, `month`, `day`, `hour`, `day_of_week`, `is_weekend`
-2. **Consumidor individual:** `cups_id`, `use`, `consumption`
+2. **Consumidor individual:** `cups_id`, `use`, `raw_consumption`, `consumption`, `reconciled`
 3. **Balance comunitario y solar:** `community_demand`, `generation`, `self_consumption`, `exported_energy`, `imported_energy`
 4. **Contexto meteorológico:** `temperature`, `cloud_cover`, `weather_code`, `is_day`
 
 ```csv
-timestamp;year;month;day;hour;day_of_week;is_weekend;cups_id;use;consumption;community_demand;generation;self_consumption;exported_energy;imported_energy;temperature;cloud_cover;weather_code;is_day
-2026-05-01 12:00:00;2026;5;1;12;Friday;False;ES0021000000000001AA;Aerotermia;8,5;9,7;12,5;6,0;6,0;2,5;21,4;12;1;True
-2026-05-01 12:00:00;2026;5;1;12;Friday;False;ES0021000000000002BB;Garaje;1,2;9,7;12,5;0,0;0,0;0,0;21,4;12;1;True
+timestamp;year;month;day;hour;day_of_week;is_weekend;cups_id;use;raw_consumption;consumption;reconciled;community_demand;generation;self_consumption;exported_energy;imported_energy;temperature;cloud_cover;weather_code;is_day
+2026-05-01 12:00:00;2026;5;1;12;Friday;False;ES0021000000000001AA;Aerotermia;0,0;8,5;True;9,7;12,5;6,0;6,0;2,5;21,4;12;1;True
+2026-05-01 12:00:00;2026;5;1;12;Friday;False;ES0021000000000002BB;Garaje;1,2;1,2;False;9,7;12,5;0,0;0,0;0,0;21,4;12;1;True
 ```
 
 #### 2. Libros Excel Estilizados en Streaming (`--curate-only` ➔ `esd.xlsx`, `generation.xlsx`, `consumption.xlsx`)
@@ -114,7 +114,7 @@ Las distribuidoras rechazan repartos cuya suma difiera del **100% estricto**:
 Un paso fugaz de nubes puede inflar porcentajes brutos en cargas intermitentes como motores de ascensor. En `esd calculate`, el motor horario de 24h consolida todos los días observados en `share_pct` y el coeficiente suavizado oficial (`estimated_share_pct`, **Orden TED/1247/2021**). En horas nocturnas con generación exactamente cero, cada CUPS mantiene un **suelo activo del 1%** (o su `min_share`) y el resto recae en el CUPS principal (p. ej., 99%/1%), preservando la participación continua al 100%.
 
 ### 7. Índice de Eficiencia Solar Fotovoltaica (SEI)
-En `*_esd_hourly_shares.csv`, cada hora incorpora el entero `solar_efficiency` (`0` si $G_h = 0$; `1`–`100` con radiación activa) combinando meteorología Open-Meteo y geometría solar:
+En `*_esd_hourly_shares.csv`, cada hora incorpora el entero `solar_efficiency` (`0` si $G_h = 0$; `1`–`100` con radiación activa y datos meteorológicos Open-Meteo; vacío/`None` si falta meteorología sin sustituir cielos despejados por defecto):
 $$\text{SEI} = \begin{cases} \text{clip}\left(\text{round}\left(100.0 \times f_{\text{cloud}} \times f_{\text{temp}} \times f_{\text{season}} \times f_{\text{hour}}\right), \; 1, \; 100\right) & \text{si } G_h > 0 \\ 0 & \text{si } G_h = 0 \end{cases}$$
 - **Atenuación Óptica por Nubosidad ($f_{\text{cloud}}$):** Extinción no lineal manteniendo ~25% de radiación difusa bajo cielos cubiertos: $f_{\text{cloud}} = 1.0 - 0.75 \times \left(\frac{CC}{100.0}\right)^{1.2}$.
 - **Degradación Térmica de Célula ($f_{\text{temp}}$):** Coeficiente térmico de silicio ($-0,4\% / ^\circ\text{C}$ respecto a $20^\circ\text{C}$), mejorando mañanas frías (hasta $+8\%$) y degradando mediodías tórridos: $f_{\text{temp}} = \text{clip}\left(1.0 - 0.004 \times (T_{\text{amb}} - 20.0), \; 0.80, \; 1.08\right)$.
@@ -228,7 +228,7 @@ esd clean [--force]
 | :--- | :--- | :--- | :--- |
 | **CLI y Comandos** | [`src/cli.py`](../src/cli.py) | `init_command`, `doctor_command`, `calculate_command`, `config_command`, `clean_command` | Enrutamiento Typer perezoso de 5 comandos, `-V`/`-h` y control de flujo. |
 | **Servicios de Aplicación** | [`src/services/`](../src/services) | `CalculationService`, `CurationService`, `DoctorService`, `WeatherService` | Orquestadores de negocio desacoplados de la capa de consola. |
-| **Núcleo de Dominio** | [`src/domain/`](../src/domain) | `SupplyPoint`, `BylawConstraints`, `EsdError` | Modelos de dominio puros, cotas estatutarias y excepciones tipadas. |
+| **Núcleo de Dominio** | [`src/domain/`](../src/domain) | `SupplyPoint`, `BylawConstraints`, `hare_niemeyer_round`, `classify_month_status`, `EsdError` | Modelos de dominio, cotas estatutarias, utilidades compartidas de redondeo/calendario (`rounding.py`, `calendar.py`) y excepciones tipadas. |
 | **Configuración e Idioma** | [`src/config.py`](../src/config.py), [`src/i18n.py`](../src/i18n.py) | `AppConfig`, `load_config`, `t()`, `TRANSLATIONS` | Persistencia `.esd_config.json`, rutas y espacios de nombres EN/ES. |
 | **Ingesta: Consumo** | [`src/ingestion/consumption.py`](../src/ingestion/consumption.py) | `DatadisConsumptionLoader`, `DatadisValidator` | Prevalidación, descubrimiento `<año>/`, conservación DST y lectura CSV. |
 | **Ingesta: Producción** | [`src/ingestion/generation.py`](../src/ingestion/generation.py) | `HuaweiGenerationLoader` | Lectura streaming read-only de `.xlsx` (producción FV, carga y DST). |

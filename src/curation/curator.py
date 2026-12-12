@@ -52,7 +52,7 @@ from src.ingestion.weather import (
 )
 
 MANIFEST_FILENAME: Final[str] = ".esd_manifest.json"
-CURATED_SCHEMA_VERSION: Final[int] = 2
+CURATED_SCHEMA_VERSION: Final[int] = 3
 
 
 def _parse_nullable_bool_value(val: object) -> bool | None:
@@ -128,6 +128,7 @@ def dataframe_to_aligned_dataset(
 
     df_clean = df.copy()
     for num_col in (
+        "raw_consumption",
         "consumption",
         "generation",
         "community_demand",
@@ -858,6 +859,7 @@ class DataCurator:
             exp_mat = np.where(is_primary_mask[np.newaxis, :], hw_exp_arr[:, np.newaxis], 0.0)
             imp_mat = np.where(is_primary_mask[np.newaxis, :], hw_imp_arr[:, np.newaxis], 0.0)
 
+            raw_rows = datadis_mat.tolist()
             cons_rows = final_cons_mat.tolist()
             rec_rows = reconciled_mat.tolist()
             sc_rows = self_cons_mat.tolist()
@@ -869,6 +871,7 @@ class DataCurator:
             cups_reconciled_counts = {}
             cups_total_cons = {}
             hour_cons_sums = np.zeros(t_steps, dtype=float)
+            raw_rows = [[] for _ in range(t_steps)]
             cons_rows = [[] for _ in range(t_steps)]
             rec_rows = [[] for _ in range(t_steps)]
             sc_rows = [[] for _ in range(t_steps)]
@@ -889,6 +892,7 @@ class DataCurator:
                     id=sorted_cups[c_idx],
                     use=sorted_cfgs[c_idx].use,
                     consumption=_opt_energy(cons_rows[idx][c_idx]),
+                    raw_consumption=_opt_energy(raw_rows[idx][c_idx]),
                     primary=sorted_cfgs[c_idx].primary,
                     reconciled=bool(rec_rows[idx][c_idx]),
                     self_consumption=_opt_energy(sc_rows[idx][c_idx]),
@@ -1189,7 +1193,8 @@ class DataCurator:
                     and "exported_energy" in cols
                     and "imported_energy" in cols
                     and "primary" not in cols
-                    and "reconciled" not in cols
+                    and "raw_consumption" in cols
+                    and "reconciled" in cols
                 ):
                     df_existing = pd.read_csv(
                         csv_path,
