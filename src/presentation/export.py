@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+import numpy as np
 import pandas as pd
 
 from src.i18n import get_month_name, t
@@ -173,6 +174,69 @@ def _append_markdown_shares_table(
             f"| | **{t('summary_col_total', lang=lang)}** | **{format_kwh(total_kwh)}** | **{total_pct}** | |"
         )
     lines.append("")
+
+
+def _classify_fortnight_status(
+    year: int,
+    month: int,
+    fortnight: int,
+    unique_days: int,
+    min_day: int,
+    max_day: int,
+    unique_hours: int,
+) -> tuple[str, tuple[int, int]]:
+    """Classify a year-month-fortnight as 'no_data', 'complete', or 'incomplete' using the 90% rule."""
+    days_in_month = calendar.monthrange(year, month)[1]
+    if fortnight == 1:
+        expected_start, expected_end, days_in_fn = 1, 15, 15
+    else:
+        expected_start, expected_end, days_in_fn = 16, days_in_month, days_in_month - 15
+
+    if unique_days <= 0 or unique_hours <= 0:
+        return "no_data", (0, days_in_fn)
+
+    expected_hours = days_in_fn * 24
+    is_complete = (
+        min_day <= expected_start + 1
+        and max_day >= expected_end - 1
+        and unique_days >= int(days_in_fn * 0.90)
+        and unique_hours >= int(expected_hours * 0.90)
+    )
+    return ("complete" if is_complete else "incomplete"), (unique_days, days_in_fn)
+
+
+def _extract_generation_source_df(
+    generation_df: pd.DataFrame | None,
+    aligned_dataset: AlignedDataset | None,
+) -> pd.DataFrame | None:
+    """Normalize generation timestamps and kWh values from generation_df or aligned_dataset."""
+    if generation_df is not None and not generation_df.empty:
+        val_col = (
+            "generation"
+            if "generation" in generation_df.columns
+            else ("generation_kwh" if "generation_kwh" in generation_df.columns else None)
+        )
+        if "timestamp" in generation_df.columns and val_col is not None:
+            return pd.DataFrame(
+                {
+                    "timestamp": generation_df["timestamp"],
+                    "_val": clean_numeric_series(generation_df[val_col], fill_na=0.0).astype(float),
+                }
+            )
+    if (
+        aligned_dataset is not None
+        and not aligned_dataset.data.empty
+        and "generation_kwh" in aligned_dataset.data.columns
+    ):
+        return pd.DataFrame(
+            {
+                "timestamp": aligned_dataset.data.index,
+                "_val": pd.to_numeric(aligned_dataset.data["generation_kwh"], errors="coerce")
+                .fillna(0.0)
+                .to_numpy(dtype=float),
+            }
+        )
+    return None
 
 
 class ReportExporter:
@@ -819,35 +883,7 @@ class ReportExporter:
             "complete_month",
         ]
 
-        df_src: pd.DataFrame | None = None
-        if generation_df is not None and not generation_df.empty:
-            val_col = (
-                "generation"
-                if "generation" in generation_df.columns
-                else ("generation_kwh" if "generation_kwh" in generation_df.columns else None)
-            )
-            if "timestamp" in generation_df.columns and val_col is not None:
-                df_src = pd.DataFrame(
-                    {
-                        "timestamp": generation_df["timestamp"],
-                        "_val": clean_numeric_series(generation_df[val_col], fill_na=0.0).astype(
-                            float
-                        ),
-                    }
-                )
-        elif (
-            aligned_dataset is not None
-            and not aligned_dataset.data.empty
-            and "generation_kwh" in aligned_dataset.data.columns
-        ):
-            df_src = pd.DataFrame(
-                {
-                    "timestamp": aligned_dataset.data.index,
-                    "_val": pd.to_numeric(aligned_dataset.data["generation_kwh"], errors="coerce")
-                    .fillna(0.0)
-                    .to_numpy(dtype=float),
-                }
-            )
+        df_src = _extract_generation_source_df(generation_df, aligned_dataset)
 
         rows: list[dict[str, object]] = []
         if df_src is not None and not df_src.empty:
@@ -939,6 +975,138 @@ class ReportExporter:
         )
         return file_path
 
+    def export_fortnight_generation_csv(
+        self,
+        opt_result: OptimizationResult | None = None,
+        ingestion_summary: IngestionSummary | None = None,
+        generation_df: pd.DataFrame | None = None,
+        aligned_dataset: AlignedDataset | None = None,
+        timestamp: str | None = None,
+    ) -> Path:
+        """Export fortnight (half-month) solar PV generation totals across available data as CSV."""
+        ts = timestamp or self.timestamp
+        file_path = self.output_dir / f"{ts}_esd_fortnight_generation.csv"
+        columns = [
+            "year",
+            "month",
+            "fortnight",
+            "period",
+            "generation_kwh",
+            "daily_avg_kwh",
+            "days_observed",
+            "days_in_fortnight",
+            "hours_observed",
+            "complete_fortnight",
+        ]
+
+        df_src = _extract_generation_source_df(generation_df, aligned_dataset)
+        rows: list[dict[str, object]] = []
+        if df_src is not None and not df_src.empty:
+            _, codes, year_uniq, month_uniq, day_uniq, valid_mask = _extract_calendar_columns(
+                df_src["timestamp"]
+            )
+            if bool(valid_mask.any()):
+                df_valid = df_src.loc[valid_mask].copy()
+                valid_codes = codes[valid_mask]
+                df_valid["_ts_code"] = valid_codes
+                df_valid["_year"] = year_uniq[valid_codes]
+                df_valid["_month"] = month_uniq[valid_codes]
+                df_valid["_day"] = day_uniq[valid_codes]
+                df_valid["_fortnight"] = np.where(df_valid["_day"] <= 15, 1, 2)
+                grouped = df_valid.groupby(["_year", "_month", "_fortnight"], sort=True).agg(
+                    sum_kwh=("_val", "sum"),
+                    unique_days=("_day", "nunique"),
+                    min_day=("_day", "min"),
+                    max_day=("_day", "max"),
+                    unique_hours=("_ts_code", "nunique"),
+                )
+                for (yr_raw, m_raw, fn_raw), row in grouped.iterrows():
+                    yr = int(yr_raw)
+                    m_int = int(m_raw)
+                    fn_int = int(fn_raw)
+                    status, (days_obs, days_in_fn) = _classify_fortnight_status(
+                        yr,
+                        m_int,
+                        fn_int,
+                        int(row["unique_days"]),
+                        int(row["min_day"]),
+                        int(row["max_day"]),
+                        int(row["unique_hours"]),
+                    )
+                    gen_kwh = round(float(row["sum_kwh"]), 2)
+                    daily_avg = round(gen_kwh / days_obs, 2) if days_obs > 0 else 0.0
+                    rows.append(
+                        {
+                            "year": yr,
+                            "month": f"{m_int:02d}",
+                            "fortnight": fn_int,
+                            "period": f"{yr:04d}-{m_int:02d}-{fn_int}",
+                            "generation_kwh": gen_kwh,
+                            "daily_avg_kwh": daily_avg,
+                            "days_observed": days_obs,
+                            "days_in_fortnight": days_in_fn,
+                            "hours_observed": int(row["unique_hours"]),
+                            "complete_fortnight": status == "complete",
+                        }
+                    )
+
+        if not rows and opt_result is not None and opt_result.fortnight_results:
+            fallback_year = (
+                _fallback_year_from_summary(ingestion_summary)
+                if ingestion_summary is not None
+                else 2026
+            )
+            for f_res in opt_result.fortnight_results:
+                if not f_res.has_data:
+                    continue
+                raw_p = str(f_res.month).strip()
+                parts = raw_p.split("-")
+                if len(parts) >= 3 and len(parts[0]) == 4 and parts[0].isdigit():
+                    yr = int(parts[0])
+                    m_int = parse_month_int(parts[1])
+                    fn_str = parts[2].lstrip("Ff")
+                    fn_int = int(fn_str) if fn_str.isdigit() else 1
+                elif len(parts) == 2:
+                    yr = fallback_year
+                    m_int = parse_month_int(parts[0])
+                    fn_str = parts[1].lstrip("Ff")
+                    fn_int = int(fn_str) if fn_str.isdigit() else 1
+                else:
+                    yr = fallback_year
+                    m_int = parse_month_int(raw_p)
+                    fn_int = 1
+
+                fn_int = 1 if fn_int <= 1 else 2
+                days_in_fn = 15 if fn_int == 1 else (calendar.monthrange(yr, m_int)[1] - 15)
+                gen_kwh = round(float(f_res.total_generation_kwh), 2)
+                daily_avg = round(gen_kwh / days_in_fn, 2) if days_in_fn > 0 else 0.0
+                rows.append(
+                    {
+                        "year": yr,
+                        "month": f"{m_int:02d}",
+                        "fortnight": fn_int,
+                        "period": f"{yr:04d}-{m_int:02d}-{fn_int}",
+                        "generation_kwh": gen_kwh,
+                        "daily_avg_kwh": daily_avg,
+                        "days_observed": days_in_fn,
+                        "days_in_fortnight": days_in_fn,
+                        "hours_observed": days_in_fn * 24,
+                        "complete_fortnight": True,
+                    }
+                )
+            rows.sort(key=lambda r: (int(r["year"]), str(r["month"]), int(r["fortnight"])))
+
+        df = pd.DataFrame(rows, columns=columns)
+        df = _sanitize_dataframe_strings(df)
+        df.to_csv(
+            file_path,
+            index=False,
+            sep=self.delimiter,
+            decimal=self.decimal_char,
+            encoding="utf-8",
+        )
+        return file_path
+
     def export_all(
         self,
         opt_result: OptimizationResult,
@@ -980,6 +1148,14 @@ class ReportExporter:
             exported.append(self.export_monthly_shares_lite_csv(opt_result, precision=precision))
             exported.append(
                 self.export_monthly_generation_csv(
+                    opt_result=opt_result,
+                    ingestion_summary=ingestion_summary,
+                    generation_df=generation_df,
+                    aligned_dataset=aligned_dataset,
+                )
+            )
+            exported.append(
+                self.export_fortnight_generation_csv(
                     opt_result=opt_result,
                     ingestion_summary=ingestion_summary,
                     generation_df=generation_df,

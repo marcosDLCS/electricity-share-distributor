@@ -153,7 +153,7 @@ def test_synthetic_community_optimization(tmp_path: Path) -> None:
         lang="en",
         aligned_dataset=aligned,
     )
-    assert len(exported) == 7
+    assert len(exported) == 8
     for p in exported:
         assert p.exists()
         assert p.stat().st_size > 0
@@ -161,6 +161,7 @@ def test_synthetic_community_optimization(tmp_path: Path) -> None:
     assert any("_esd_monthly_shares.csv" in n for n in names)
     assert any("_esd_monthly_shares_lite.csv" in n for n in names)
     assert any("_esd_monthly_generation.csv" in n for n in names)
+    assert any("_esd_fortnight_generation.csv" in n for n in names)
     assert any("_esd_fortnight_shares.csv" in n for n in names)
     assert any("_esd_fortnight_shares_lite.csv" in n for n in names)
     assert any("_esd_hourly_shares.csv" in n for n in names)

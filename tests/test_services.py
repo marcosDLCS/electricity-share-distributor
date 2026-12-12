@@ -83,6 +83,7 @@ def test_calculation_service_execution(tmp_path: Path) -> None:
     assert len(res.exported_paths) > 0
     assert all(p.exists() for p in res.exported_paths)
     assert any("_esd_monthly_generation.csv" in p.name for p in res.exported_paths)
+    assert any("_esd_fortnight_generation.csv" in p.name for p in res.exported_paths)
 
 
 def test_calculation_service_include_baselines_on_demand(tmp_path: Path) -> None:

@@ -302,14 +302,15 @@ def test_export_fortnight_shares_lite_csv(tmp_path: Path) -> None:
 def test_export_all_filtering(tmp_path: Path) -> None:
     opt_result, meta = create_dummy_optimization_result()
 
-    # CSV exports monthly_shares, monthly_shares_lite, monthly_generation, fortnight_shares, fortnight_shares_lite, and hourly_shares
+    # CSV exports monthly_shares, monthly_shares_lite, monthly_generation, fortnight_generation, fortnight_shares, fortnight_shares_lite, and hourly_shares
     paths_csv = ReportExporter(output_dir=tmp_path).export_all(opt_result, meta, formats="csv")
-    assert len(paths_csv) == 6
+    assert len(paths_csv) == 7
     assert all(p.suffix == ".csv" for p in paths_csv)
     file_names = [p.name for p in paths_csv]
     assert any("_esd_monthly_shares.csv" in n for n in file_names)
     assert any("_esd_monthly_shares_lite.csv" in n for n in file_names)
     assert any("_esd_monthly_generation.csv" in n for n in file_names)
+    assert any("_esd_fortnight_generation.csv" in n for n in file_names)
     assert any("_esd_fortnight_shares.csv" in n for n in file_names)
     assert any("_esd_fortnight_shares_lite.csv" in n for n in file_names)
     assert any("_esd_hourly_shares.csv" in n for n in file_names)
@@ -319,9 +320,9 @@ def test_export_all_filtering(tmp_path: Path) -> None:
     assert len(paths_html) == 1
     assert paths_html[0].name.endswith("_esd_interactive_report.html")
 
-    # All exports 6 CSVs + interactive_report.html
+    # All exports 7 CSVs + interactive_report.html
     paths_all = ReportExporter(output_dir=tmp_path).export_all(opt_result, meta, formats="all")
-    assert len(paths_all) == 7
+    assert len(paths_all) == 8
 
     # None / table
     paths_none = ReportExporter(output_dir=tmp_path).export_all(opt_result, meta, formats="table")
@@ -396,13 +397,14 @@ def test_export_hourly_files(tmp_path: Path) -> None:
     assert "Aerotermia" in lines[1]
     assert "Portal 1" in lines[2]
 
-    # export_all with formats='csv' should export 6 CSVs
+    # export_all with formats='csv' should export 7 CSVs
     exported = ReportExporter(output_dir=tmp_path).export_all(opt_result, meta, formats="csv")
-    assert len(exported) == 6
+    assert len(exported) == 7
     file_names = [p.name for p in exported]
     assert any("_esd_monthly_shares.csv" in n for n in file_names)
     assert any("_esd_monthly_shares_lite.csv" in n for n in file_names)
     assert any("_esd_monthly_generation.csv" in n for n in file_names)
+    assert any("_esd_fortnight_generation.csv" in n for n in file_names)
     assert any("_esd_fortnight_shares.csv" in n for n in file_names)
     assert any("_esd_fortnight_shares_lite.csv" in n for n in file_names)
     assert any("_esd_hourly_shares.csv" in n for n in file_names)
@@ -448,7 +450,7 @@ def test_export_csvs_semicolon_separator_comma_decimal(tmp_path: Path) -> None:
     csv_paths = ReportExporter(output_dir=tmp_path).export_all(
         opt_result, meta, formats="csv", precision=2
     )
-    assert len(csv_paths) == 6
+    assert len(csv_paths) == 7
 
     for p in csv_paths:
         text = p.read_text(encoding="utf-8")
@@ -490,7 +492,7 @@ def test_report_exporter_class(tmp_path: Path) -> None:
 
     # Test all exports via ReportExporter instance
     exported = exporter.export_all(opt_result, meta, formats="all", precision=1)
-    assert len(exported) == 7
+    assert len(exported) == 8
     for p in exported:
         assert p.exists()
         assert p.parent == out_dir
@@ -1166,4 +1168,179 @@ def test_export_monthly_generation_csv_fallbacks_and_empty(tmp_path: Path) -> No
         "days_in_month",
         "hours_observed",
         "complete_month",
+    ]
+
+
+def test_export_fortnight_generation_csv_multi_year_from_generation_df(tmp_path: Path) -> None:
+    """Fortnight generation CSV splits each month into days 1-15 and 16-end across all years."""
+    dec_fn2_hours = pd.date_range("2025-12-22 00:00:00", "2025-12-31 23:00:00", freq="h")
+    jan_hours = pd.date_range("2026-01-01 00:00:00", "2026-01-31 23:00:00", freq="h")
+    feb_fn1_hours = pd.date_range("2026-02-01 00:00:00", "2026-02-05 23:00:00", freq="h")
+
+    rows = (
+        [
+            {"timestamp": dt.strftime("%Y-%m-%d %H:%M:%S"), "generation": "1,0"}
+            for dt in dec_fn2_hours
+        ]
+        + [{"timestamp": dt.strftime("%Y-%m-%d %H:%M:%S"), "generation": "2,0"} for dt in jan_hours]
+        + [
+            {"timestamp": dt.strftime("%Y-%m-%d %H:%M:%S"), "generation": "3,0"}
+            for dt in feb_fn1_hours
+        ]
+    )
+    gen_df = pd.DataFrame(rows)
+
+    csv_path = ReportExporter(
+        output_dir=tmp_path, timestamp="20261212_120000"
+    ).export_fortnight_generation_csv(generation_df=gen_df)
+
+    assert csv_path.exists()
+    assert csv_path.name == "20261212_120000_esd_fortnight_generation.csv"
+
+    df = pd.read_csv(csv_path, sep=";", decimal=",", dtype={"month": str, "period": str})
+    assert list(df.columns) == [
+        "year",
+        "month",
+        "fortnight",
+        "period",
+        "generation_kwh",
+        "daily_avg_kwh",
+        "days_observed",
+        "days_in_fortnight",
+        "hours_observed",
+        "complete_fortnight",
+    ]
+    assert list(df["period"]) == ["2025-12-2", "2026-01-1", "2026-01-2", "2026-02-1"]
+
+    # 2025-12-2: 10 days (22..31 of 16..31) * 24h * 1.0 = 240.0 kWh (incomplete)
+    assert df.iloc[0]["year"] == 2025
+    assert df.iloc[0]["month"] == "12"
+    assert df.iloc[0]["fortnight"] == 2
+    assert df.iloc[0]["generation_kwh"] == 240.0
+    assert df.iloc[0]["daily_avg_kwh"] == 24.0
+    assert df.iloc[0]["days_observed"] == 10
+    assert df.iloc[0]["days_in_fortnight"] == 16
+    assert df.iloc[0]["hours_observed"] == 240
+    assert bool(df.iloc[0]["complete_fortnight"]) is False
+
+    # 2026-01-1: 15 days * 24h * 2.0 = 720.0 kWh (complete)
+    assert df.iloc[1]["fortnight"] == 1
+    assert df.iloc[1]["generation_kwh"] == 720.0
+    assert df.iloc[1]["daily_avg_kwh"] == 48.0
+    assert df.iloc[1]["days_observed"] == 15
+    assert df.iloc[1]["days_in_fortnight"] == 15
+    assert df.iloc[1]["hours_observed"] == 360
+    assert bool(df.iloc[1]["complete_fortnight"]) is True
+
+    # 2026-01-2: 16 days * 24h * 2.0 = 768.0 kWh (complete)
+    assert df.iloc[2]["fortnight"] == 2
+    assert df.iloc[2]["generation_kwh"] == 768.0
+    assert df.iloc[2]["daily_avg_kwh"] == 48.0
+    assert df.iloc[2]["days_observed"] == 16
+    assert df.iloc[2]["days_in_fortnight"] == 16
+    assert df.iloc[2]["hours_observed"] == 384
+    assert bool(df.iloc[2]["complete_fortnight"]) is True
+
+    # 2026-02-1: 5 days * 24h * 3.0 = 360.0 kWh (incomplete)
+    assert df.iloc[3]["fortnight"] == 1
+    assert df.iloc[3]["generation_kwh"] == 360.0
+    assert df.iloc[3]["days_observed"] == 5
+    assert df.iloc[3]["days_in_fortnight"] == 15
+    assert bool(df.iloc[3]["complete_fortnight"]) is False
+
+
+def test_export_fortnight_generation_csv_fallbacks_and_empty(tmp_path: Path) -> None:
+    """Fortnight generation CSV falls back cleanly to aligned_dataset, opt_result, or empty header."""
+    from src.ingestion.schema import AlignedDataset
+    from src.optimization.models import CommunityMonthlyMetrics
+
+    opt_result, summary = create_dummy_optimization_result()
+
+    # 1. Fallback to aligned_dataset when generation_df is None
+    dates = pd.date_range("2026-05-01 00:00:00", "2026-05-31 23:00:00", freq="h")
+    aln_df = pd.DataFrame(
+        {"generation_kwh": [1.5] * len(dates)},
+        index=dates.strftime("%Y-%m-%d %H:%M:%S"),
+    )
+    aligned = AlignedDataset(
+        data=aln_df,
+        cups_list=summary.cups_list,
+        metadata=summary,
+        monthly_groups={"2026-05": aln_df},
+    )
+    p_aln = ReportExporter(
+        output_dir=tmp_path, timestamp="20260531_fn_aln"
+    ).export_fortnight_generation_csv(
+        opt_result=opt_result,
+        ingestion_summary=summary,
+        aligned_dataset=aligned,
+    )
+    df_aln = pd.read_csv(p_aln, sep=";", decimal=",", dtype={"month": str, "period": str})
+    assert list(df_aln["period"]) == ["2026-05-1", "2026-05-2"]
+    assert df_aln.iloc[0]["generation_kwh"] == 540.0
+    assert df_aln.iloc[1]["generation_kwh"] == 576.0
+    assert bool(df_aln.iloc[0]["complete_fortnight"]) is True
+    assert bool(df_aln.iloc[1]["complete_fortnight"]) is True
+
+    # 2. Fallback to opt_result.fortnight_results when generation_df and aligned_dataset are None
+    opt_result.fortnight_results = [
+        CommunityMonthlyMetrics(
+            month="05-1",
+            strategy="optimal",
+            total_consumption_kwh=400.0,
+            total_generation_kwh=450.0,
+            total_self_consumed_kwh=350.0,
+            total_surplus_kwh=100.0,
+            total_grid_demand_kwh=50.0,
+            self_consumption_rate=77.8,
+            solar_coverage_rate=87.5,
+            beta_sum=1.0,
+            cups_metrics=[],
+            has_data=True,
+        ),
+        CommunityMonthlyMetrics(
+            month="05-2",
+            strategy="optimal",
+            total_consumption_kwh=400.0,
+            total_generation_kwh=550.0,
+            total_self_consumed_kwh=380.0,
+            total_surplus_kwh=170.0,
+            total_grid_demand_kwh=20.0,
+            self_consumption_rate=69.1,
+            solar_coverage_rate=95.0,
+            beta_sum=1.0,
+            cups_metrics=[],
+            has_data=True,
+        ),
+    ]
+    p_opt = ReportExporter(
+        output_dir=tmp_path, timestamp="20260531_fn_opt"
+    ).export_fortnight_generation_csv(
+        opt_result=opt_result,
+        ingestion_summary=summary,
+    )
+    df_opt = pd.read_csv(p_opt, sep=";", decimal=",", dtype={"month": str, "period": str})
+    assert list(df_opt["period"]) == ["2026-05-1", "2026-05-2"]
+    assert df_opt.iloc[0]["generation_kwh"] == 450.0
+    assert df_opt.iloc[0]["days_in_fortnight"] == 15
+    assert df_opt.iloc[1]["generation_kwh"] == 550.0
+    assert df_opt.iloc[1]["days_in_fortnight"] == 16
+
+    # 3. Empty inputs produce valid header-only CSV
+    p_empty = ReportExporter(
+        output_dir=tmp_path, timestamp="20260531_fn_empty"
+    ).export_fortnight_generation_csv()
+    df_empty = pd.read_csv(p_empty, sep=";", decimal=",")
+    assert df_empty.empty
+    assert list(df_empty.columns) == [
+        "year",
+        "month",
+        "fortnight",
+        "period",
+        "generation_kwh",
+        "daily_avg_kwh",
+        "days_observed",
+        "days_in_fortnight",
+        "hours_observed",
+        "complete_fortnight",
     ]
