@@ -3,7 +3,7 @@
 > Unified Python CLI for residential community energy analytics (*comunidades de propietarios*) and optimal photovoltaic self-consumption distribution coefficients ($\beta_i$) in Spain under **Real Decreto 244/2019** & **Orden TED/1247/2021**.
 
 [![Python](https://img.shields.io/badge/Python-3.14+-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-2026.12.007-blue.svg)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-2026.12.008-blue.svg)](pyproject.toml)
 [![CLI Framework](https://img.shields.io/badge/CLI-Typer-009688?style=flat)](https://typer.tiangolo.com/)
 [![Terminal UI](https://img.shields.io/badge/UI-Rich-E9573F?style=flat)](https://rich.readthedocs.io/)
 [![Optimization](https://img.shields.io/badge/Solver-Water--Filling%20%2B%20HiGHS-00599C?style=flat)](https://scipy.org/)
@@ -69,7 +69,7 @@ In Spanish shared self-consumption schemes (*autoconsumo colectivo*), participat
 │ Month             │             2025 │             2026 │    Var % │
 │ January           │    24,445.9 kWh  │    27,719.2 kWh  │   +13.4% │
 │ …                 │                … │                … │        … │
-│ Total (Jan-Oct)   │   164,171.7 kWh  │   165,084.8 kWh  │    +0.6% │
+│ Total             │   207,073.6 kWh  │   165,084.8 kWh  │        - │
 ╰───────────────────┴──────────────────┴──────────────────┴──────────╯
                            🌞 Monthly PV Generation                           
 ╭───────────────────┬──────────────────┬──────────────────┬──────────╮

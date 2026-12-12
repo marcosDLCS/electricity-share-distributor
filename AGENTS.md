@@ -48,7 +48,7 @@ The codebase is organized into focused, modular layers with clear separation of 
 2. **Hourly Energy Balance:** $G_{i,h} = \beta_i \cdot G_h$, $SC_{i,h} = \min(C_{i,h}, \beta_i \cdot G_h)$, $RD_{i,h} = \max(0, C_{i,h} - \beta_i \cdot G_h)$, $Surplus_{i,h} = \max(0, \beta_i \cdot G_h - C_{i,h})$.
 3. **Collective Optimization Objective:** $\max_{\beta} \sum_i \sum_{h \in m} \min(C_{i,h}, \beta_i \cdot G_h) \quad \text{s.t.} \quad \sum_i \beta_i \le 1, \; \beta_i \ge 0$.
 4. **DATADIS & Inverter Conventions:** DATADIS hours 01:00–24:00 conserve 25h autumn DST transition energy inside each file prior to deduplication (`consumo_kWh`/`consumoKwh`); Huawei `.xlsx` uses `Rendimiento FV (kWh)` or `Rendimiento del inversor (kWh)` (`YYYY-MM-DD HH:MM:SS`).
-5. **Calendar Completeness & YoY Invariants:** Complete months require `> 90%` observed hours spanning days 1–2 through `days_in_month - 1`; incomplete months (`*`) and missing entries (`-`) are excluded from YoY `%` deltas and comparable totals.
+5. **Calendar Completeness & YoY Invariants:** Complete months require `> 90%` observed hours spanning days 1–2 through `days_in_month - 1`; incomplete months (`*`) and missing entries (`-`) are excluded from YoY `%` deltas, while console Total rows show plain column sums.
 
 ---
 

@@ -530,11 +530,47 @@ def test_render_monthly_yoy_tables_and_edge_cases(monkeypatch: pytest.MonkeyPatc
     assert "900.0 kWh" in out_en
     assert "-10.0%" in out_en
     assert "400.0 kWh*" in out_en
-    assert "* Incomplete month" in out_en
-    assert "Total (Jan-Feb)" in out_en
-    # Comparable total: 2025 = 1,000.0 kWh, 2026 = 1,000.0 kWh -> 0.0%
-    assert "1,000.0 kWh" in out_en
-    assert "0.0%" in out_en
+    assert "* Incomplete month (excluded from %)" in out_en
+    assert "Total (" not in out_en
+    # Plain column sums across all months (including incomplete March): 1,800.0 and 1,400.0 kWh
+    assert "1,800.0 kWh" in out_en
+    assert "1,400.0 kWh" in out_en
+
+    # Strictly comparable complete series across both years computes Total Var %
+    buf.truncate(0)
+    buf.seek(0)
+    comp_2025 = MonthlySeriesYear(
+        year=2025,
+        values=[1000.0, 1000.0] + [None] * 10,
+        statuses=["complete", "complete"] + ["no_data"] * 10,
+        days=[(31, 31), (28, 28)] + [(0, 30)] * 10,
+        annual_total_kwh=2000.0,
+        complete_months_count=2,
+    )
+    comp_2026 = MonthlySeriesYear(
+        year=2026,
+        values=[900.0, 900.0] + [None] * 10,
+        statuses=["complete", "complete"] + ["no_data"] * 10,
+        days=[(31, 31), (28, 28)] + [(0, 30)] * 10,
+        annual_total_kwh=1800.0,
+        complete_months_count=2,
+    )
+    summary_view.render_monthly_consumption_yoy_table(
+        ConsumptionHistoryData(
+            years=[2025, 2026],
+            cups_order=[],
+            community={2025: comp_2025, 2026: comp_2026},
+            by_cups={},
+            reference_period_label="2026",
+            reconciled_hours_count=0,
+            recovered_kwh=0.0,
+        ),
+        lang="en",
+    )
+    out_comp = buf.getvalue()
+    assert "2,000.0 kWh" in out_comp
+    assert "1,800.0 kWh" in out_comp
+    assert "-10.0%" in out_comp
 
     # Single year generation table -> '-' in Var % column, and Spanish rendering <= 80 cols
     buf.truncate(0)
@@ -551,7 +587,8 @@ def test_render_monthly_yoy_tables_and_edge_cases(monkeypatch: pytest.MonkeyPatc
     assert "Septiembre" in out_es
     assert "Diciembre" in out_es
     assert "900.0 kWh" in out_es
-    assert "* Mes incompleto" in out_es
+    assert "1,400.0 kWh" in out_es
+    assert "* Mes incompleto (excluido del %)" in out_es
     assert "-" in out_es
 
     # Verify plain-text width <= 80 cols and exact equal 78-col width across both tables
