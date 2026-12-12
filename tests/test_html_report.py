@@ -1279,3 +1279,42 @@ def test_story_data_weather_daylight_classification_and_esd_precedence() -> None
     assert yr24.sunny_days == 1
     assert yr24.rainy_days == 0
     assert yr24.annual_avg_clear_pct == 90.0
+
+
+def test_html_report_flags_generation_telemetry_anomalies_non_destructively() -> None:
+    """Render non-destructive inverter telemetry notice when gen < exported hours exist."""
+    import pandas as pd
+
+    from src.presentation.story_data import build_story_context
+
+    opt_result, summary = _create_mock_optimization_result()
+    c1 = opt_result.cups_list[0]
+    gen_df = pd.DataFrame(
+        {
+            "timestamp": ["2026-05-01 12:00:00", "2026-05-01 13:00:00"],
+            "generation": [27.84, 56.33],
+            "exported_energy": [49.74, 38.69],
+        }
+    )
+    cons_df = pd.DataFrame(
+        {
+            "timestamp": ["2026-05-01 12:00:00", "2026-05-01 13:00:00"],
+            "cups_id": [c1, c1],
+            "consumption": [2.0, 2.0],
+        }
+    )
+
+    ctx = build_story_context(
+        opt_result=opt_result,
+        ingestion_summary=summary,
+        consumption_df=cons_df,
+        generation_df=gen_df,
+    )
+    assert ctx.generation_history.telemetry_anomaly_hours == 1
+
+    html_en = generate_interactive_html_report(opt_result, summary, lang="en", story_context=ctx)
+    assert "gen-telemetry-anomaly" in html_en
+    assert "1 hour(s) reported PV generation lower than grid export" in html_en
+
+    html_es = generate_interactive_html_report(opt_result, summary, lang="es", story_context=ctx)
+    assert "1 hora(s) registraron producción FV inferior a la energía exportada" in html_es

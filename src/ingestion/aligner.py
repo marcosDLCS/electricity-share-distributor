@@ -91,9 +91,8 @@ class TimeSeriesAligner:
         aligned_df = pivot_cons.loc[common_timestamps].copy()
         aligned_df["generation_kwh"] = gen_indexed.loc[common_timestamps]
 
-        # Handle missing consumption values across CUPS (fill NaN with 0.0 and record count)
+        # Record missing consumption values across CUPS without fabricating zeros
         missing_count = int(aligned_df[cups_list].isna().sum().sum())
-        aligned_df[cups_list] = aligned_df[cups_list].fillna(0.0)
 
         # Sort chronologically
         aligned_df = aligned_df.sort_index()

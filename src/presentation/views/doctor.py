@@ -257,7 +257,7 @@ def render_doctor_report(
         if g_res.missing_hours > 0:
             advice_items.append(t("doc_adv_gen_gaps", lang=lang, hours=g_res.missing_hours))
         for note in g_res.notes:
-            if any(kw in note for kw in ("duplicate", "negative", "null", "telemetry outage")):
+            if any(kw in note for kw in ("duplicate", "negative", "null", "telemetry")):
                 advice_items.append(
                     f"[warning]• {escape(t('doc_source_huawei', lang=lang))}:[/warning] {escape(note)}"
                 )

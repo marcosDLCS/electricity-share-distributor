@@ -89,7 +89,7 @@ On the primary supply point, `esd` adopts $\max(C_{\text{DATADIS}}, C_{\text{inv
 
 ### 1. Behind-the-Meter Fake Zero Detection & Telemetry Outage Resilience
 On the primary CUPS, the inverter smart meter tracks actual equipment demand while behind-the-meter self-consumption drives utility grid imports toward zero. Four safeguards prevent telemetry glitches from distorting results:
-- **Partial-Outage Sanitization:** If inverter PV yield drops mid-hour while the grid meter still exports ($G_{\text{FV}} < E_{\text{exported}}$), corrupted partial-hour production and false-zero inverter consumption are sanitized before optimization.
+- **Non-Destructive Telemetry Preservation & Flagging:** Raw inverter logs (`Rendimiento FV`, `Consumo`, `Autoconsumo`, `Exportada`) and missing/blank readings are preserved verbatim without silent zero-filling or overwriting; physically impossible hours ($G_{\text{FV}} < E_{\text{exported}}$) are flagged non-destructively in `esd doctor` and the HTML report, and overlapping generation files select a single authoritative row instead of mixing column-wise maxima.
 - **Zero-Dropout Guard:** Primary reconciliation ($\max(C_{\text{DATADIS}}, C_{\text{inverter}})$) never overwrites positive fiscal DATADIS readings with inverter zeros caused by communication drops.
 - **Fortnight Outage Fallback (`MIN_FORTNIGHT_SOLAR_DAYS = 5`):** Any fortnight (`01-1`..`12-2`) with fewer than 5 solar days falls back automatically to full-month optimal $\beta_i$ coefficients rather than overfitting a single partial day.
 - **Pre-Flight Outage Audit (`esd doctor`):** Issues a diagnostic warning whenever solar generation has $\ge 48$ consecutive hours of zero production.

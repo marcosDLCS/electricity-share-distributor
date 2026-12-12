@@ -1847,3 +1847,101 @@ def test_ensure_curated_manifest_o1_hit_and_invalidation(
     clear_output_directory(curated_dir)
     assert not manifest_file.exists()
     assert (curated_dir / ".gitkeep").exists()
+
+
+def test_curation_conserves_raw_totals_without_fabricated_zeros(tmp_path: Path) -> None:
+    """Verify raw source totals equal curated raw totals and missing readings stay blank/NaN."""
+    cons_dir = tmp_path / "consumption"
+    gen_dir = tmp_path / "generation"
+    curated_dir = tmp_path / "curated"
+    for d in (cons_dir, gen_dir, curated_dir):
+        d.mkdir()
+
+    c1 = "ES0021000000000001AA"
+    c2 = "ES0021000000000002BB"
+    (cons_dir / f"{c1}.csv").write_text(
+        "\n".join(
+            [
+                "cups;fecha;hora;consumo_kWh;metodoObtencion",
+                f'"{c1}";"2026/05/01";"11:00";"1,250";Real',
+                f'"{c1}";"2026/05/01";"12:00";"2,750";Real',
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (cons_dir / f"{c2}.csv").write_text(
+        "\n".join(
+            [
+                "cups;fecha;hora;consumo_kWh;metodoObtencion",
+                f'"{c2}";"2026/05/01";"11:00";"";Real',
+                f'"{c2}";"2026/05/01";"12:00";"3,500";Real',
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Informe de plantas_MOCK_PLANT", "", "", "", "", ""])
+    ws.append(
+        [
+            "Período estadístico",
+            "Rendimiento FV (kWh)",
+            "Consumo (kWh)",
+            "Autoconsumo (kWh)",
+            "Energía exportada (kWh)",
+            "Importación (kWh)",
+        ]
+    )
+    ws.append(["2026-05-01 10:00:00", None, None, None, None, None])
+    ws.append(["2026-05-01 11:00:00", 8.25, 1.25, 1.25, 7.0, 0.0])
+    wb.save(gen_dir / "gen.xlsx")
+
+    cups_file = tmp_path / "cups.json"
+    cups_file.write_text(
+        json.dumps(
+            [
+                {"cups": c1, "use": "Aerotermia", "primary": False},
+                {"cups": c2, "use": "Garaje", "primary": False},
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    curator = DataCurator(
+        consumption_dir=cons_dir,
+        generation_dir=gen_dir,
+        cups_config_path=cups_file,
+        curated_dir=curated_dir,
+    )
+    gen_ds = curator.aggregate_generation()
+    cons_ds = curator.aggregate_consumption()
+
+    assert gen_ds.summary.total_generation_kwh == pytest.approx(8.25)
+    assert gen_ds.records[0].generation is None
+    assert cons_ds.summary.total_consumption_kwh == pytest.approx(7.50)
+
+    gen_csv, _ = curator.export_generation(gen_ds, curated_dir=curated_dir, export_excel=False)
+    cons_csv, _ = curator.export_consumption(cons_ds, curated_dir=curated_dir, export_excel=False)
+
+    gen_read = read_curated_csv(gen_csv, dtype={"timestamp": str})
+    cons_read = read_curated_csv(cons_csv, dtype={"cups_id": str, "timestamp": str})
+    assert pd.isna(
+        gen_read.loc[gen_read["timestamp"] == "2026-05-01 10:00:00", "generation"].iloc[0]
+    )
+    assert pd.isna(
+        cons_read.loc[
+            (cons_read["timestamp"] == "2026-05-01 10:00:00") & (cons_read["cups_id"] == c2),
+            "consumption",
+        ].iloc[0]
+    )
+    assert float(gen_read["generation"].sum()) == pytest.approx(8.25)
+    assert float(cons_read["consumption"].sum()) == pytest.approx(7.50)
+
+    # Curated aligned dataset preserves NaN for missing secondary CUPS hour without zero-filling
+    curated_ds = curator.curate(generation_dataset=gen_ds, consumption_dataset=cons_ds)
+    curated_df = curated_ds.to_dataframe()
+    aligned = dataframe_to_aligned_dataset(curated_df)
+    assert aligned.metadata.missing_hours_count == 1
+    assert pd.isna(aligned.data.loc["2026-05-01 10:00:00", c2])
+    assert pd.isna(aligned.data.loc["2026-05-01 10:00:00", "generation_kwh"])

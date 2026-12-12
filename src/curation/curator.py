@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from pathlib import Path
 from typing import Final
 
@@ -135,7 +136,7 @@ def dataframe_to_aligned_dataset(
         "imported_energy",
     ):
         if num_col in df_clean.columns:
-            df_clean[num_col] = clean_numeric_series(df_clean[num_col], fill_na=0.0)
+            df_clean[num_col] = clean_numeric_series(df_clean[num_col])
 
     # Filter to CUPS present in cups.json if configured and non-empty
     cups_cfg: dict[str, SupplyPoint] = {}
@@ -151,9 +152,9 @@ def dataframe_to_aligned_dataset(
         if df_clean.empty:
             raise AlignmentError("No curated data points match the CUPS present in cups.json.")
         if "community_demand" in df_clean.columns and all_cups_before != set(cups_cfg.keys()):
-            df_clean["community_demand"] = df_clean.groupby("timestamp")["consumption"].transform(
-                "sum"
-            )
+            grp_sum = df_clean.groupby("timestamp")["consumption"].transform("sum")
+            grp_cnt = df_clean.groupby("timestamp")["consumption"].transform("count")
+            df_clean["community_demand"] = grp_sum.where(grp_cnt > 0, np.nan)
 
     # Apply year / month filters if specified
     if year is not None:
@@ -171,11 +172,10 @@ def dataframe_to_aligned_dataset(
         if df_clean.empty:
             raise AlignmentError(f"No aligned data points found for month={month}.")
 
-    # Pivot consumption: index=timestamp, columns=cups_id, values=consumption
+    # Pivot consumption: index=timestamp, columns=cups_id, values=consumption (preserve NaN)
     pivot_cons = df_clean.pivot(index="timestamp", columns="cups_id", values="consumption")
     cups_list = sorted(pivot_cons.columns.tolist())
     missing_count = int(pivot_cons.isna().sum().sum())
-    pivot_cons = pivot_cons.fillna(0.0)
 
     # Combine temporal metrics into a single groupby pass and align with pivoted consumption
     agg_spec: dict[str, str] = {"generation": "first"}
@@ -632,14 +632,20 @@ class DataCurator:
                 {
                     "cups": [r.cups_id for r in filtered_records],
                     "timestamp": [r.timestamp for r in filtered_records],
-                    "consumption_kwh": [float(r.consumption) for r in filtered_records],
+                    "consumption_kwh": [
+                        float(r.consumption) if r.consumption is not None else float("nan")
+                        for r in filtered_records
+                    ],
                 },
                 columns=["cups", "timestamp", "consumption_kwh"],
             )
             g_df = pd.DataFrame(
                 {
                     "timestamp": [r.timestamp for r in gen_ds.records],
-                    "generation_kwh": [float(r.generation) for r in gen_ds.records],
+                    "generation_kwh": [
+                        float(r.generation) if r.generation is not None else float("nan")
+                        for r in gen_ds.records
+                    ],
                 },
                 columns=["timestamp", "generation_kwh"],
             )
@@ -769,21 +775,24 @@ class DataCurator:
             for ts_str in timestamps
         ]
         hw_sc_list = [
-            max(0.0, float(g_rec.self_consumption))
+            float(g_rec.self_consumption)
             if (g_rec := gen_record_map.get(ts_str)) is not None
-            else 0.0
+            and g_rec.self_consumption is not None
+            else float("nan")
             for ts_str in timestamps
         ]
         hw_exp_list = [
-            max(0.0, float(g_rec.exported_energy))
+            float(g_rec.exported_energy)
             if (g_rec := gen_record_map.get(ts_str)) is not None
-            else 0.0
+            and g_rec.exported_energy is not None
+            else float("nan")
             for ts_str in timestamps
         ]
         hw_imp_list = [
-            max(0.0, float(g_rec.imported_energy))
+            float(g_rec.imported_energy)
             if (g_rec := gen_record_map.get(ts_str)) is not None
-            else 0.0
+            and g_rec.imported_energy is not None
+            else float("nan")
             for ts_str in timestamps
         ]
 
@@ -792,22 +801,27 @@ class DataCurator:
         hw_exp_arr = np.array(hw_exp_list, dtype=float)
         hw_imp_arr = np.array(hw_imp_list, dtype=float)
 
-        total_gen_kwh = float(np.sum(gen_arr))
+        total_gen_kwh = float(np.nansum(gen_arr))
 
         if n_cups > 0:
             datadis_mat = aligned.data[sorted_cups].to_numpy(dtype=float)
+            raw_is_nan = np.isnan(datadis_mat)
             is_primary_mask = np.array([cfg.primary for cfg in sorted_cfgs], dtype=bool)
             has_hw = (~np.isnan(hw_cons_arr))[:, np.newaxis]
             hw_cons_2d = np.where(has_hw, hw_cons_arr[:, np.newaxis], 0.0)
             use_hw = (
                 is_primary_mask[np.newaxis, :]
                 & has_hw
-                & ((hw_cons_2d > 0.0) | (datadis_mat <= 0.0))
+                & (
+                    (hw_cons_2d > 0.0)
+                    | raw_is_nan
+                    | (np.where(raw_is_nan, 0.0, datadis_mat) <= 0.0)
+                )
             )
 
             final_cons_mat = np.where(use_hw, hw_cons_2d, datadis_mat)
-            diff_mat = final_cons_mat - datadis_mat
-            reconciled_mat = use_hw & (diff_mat > 0.001)
+            diff_mat = np.where(raw_is_nan, final_cons_mat, final_cons_mat - datadis_mat)
+            reconciled_mat = use_hw & (~np.isnan(diff_mat)) & (diff_mat > 0.001)
 
             recovered_kwh = float(np.sum(np.where(reconciled_mat, diff_mat, 0.0)))
             reconciled_hours_count = int(np.sum(np.any(reconciled_mat, axis=1)))
@@ -817,21 +831,30 @@ class DataCurator:
             }
             cups_total_cons = {
                 cid: float(tot)
-                for cid, tot in zip(sorted_cups, np.sum(final_cons_mat, axis=0), strict=True)
+                for cid, tot in zip(sorted_cups, np.nansum(final_cons_mat, axis=0), strict=True)
             }
-            hour_cons_sums = np.sum(final_cons_mat, axis=1)
+            has_any_cons = np.any(~np.isnan(final_cons_mat), axis=1)
+            hour_cons_sums = np.where(has_any_cons, np.nansum(final_cons_mat, axis=1), np.nan)
 
-            self_cons_mat = np.where(
-                is_primary_mask[np.newaxis, :],
+            sc_bound = np.where(
+                np.isnan(gen_arr[:, np.newaxis]),
+                np.inf,
+                np.maximum(0.0, gen_arr[:, np.newaxis]),
+            )
+            cons_bound = np.where(
+                np.isnan(final_cons_mat),
+                np.inf,
+                np.maximum(0.0, final_cons_mat),
+            )
+            pri_sc = np.where(
+                np.isnan(hw_sc_arr[:, np.newaxis]),
+                np.nan,
                 np.maximum(
                     0.0,
-                    np.minimum(
-                        np.minimum(hw_sc_arr[:, np.newaxis], gen_arr[:, np.newaxis]),
-                        final_cons_mat,
-                    ),
+                    np.minimum(np.minimum(hw_sc_arr[:, np.newaxis], sc_bound), cons_bound),
                 ),
-                0.0,
             )
+            self_cons_mat = np.where(is_primary_mask[np.newaxis, :], pri_sc, 0.0)
             exp_mat = np.where(is_primary_mask[np.newaxis, :], hw_exp_arr[:, np.newaxis], 0.0)
             imp_mat = np.where(is_primary_mask[np.newaxis, :], hw_imp_arr[:, np.newaxis], 0.0)
 
@@ -852,9 +875,12 @@ class DataCurator:
             exp_rows = [[] for _ in range(t_steps)]
             imp_rows = [[] for _ in range(t_steps)]
 
-        total_cons_kwh = float(np.sum(hour_cons_sums))
+        total_cons_kwh = float(np.nansum(hour_cons_sums))
         gen_rows = gen_arr.tolist()
         hour_sum_rows = hour_cons_sums.tolist()
+
+        def _opt_energy(val: float) -> float | int | None:
+            return None if math.isnan(val) else format_energy_value(val)
 
         records: list[CuratedHourRecord] = []
         for idx, ts_str in enumerate(timestamps):
@@ -862,12 +888,12 @@ class DataCurator:
                 CuratedCupsReading(
                     id=sorted_cups[c_idx],
                     use=sorted_cfgs[c_idx].use,
-                    consumption=format_energy_value(cons_rows[idx][c_idx]),
+                    consumption=_opt_energy(cons_rows[idx][c_idx]),
                     primary=sorted_cfgs[c_idx].primary,
                     reconciled=bool(rec_rows[idx][c_idx]),
-                    self_consumption=format_energy_value(sc_rows[idx][c_idx]),
-                    exported_energy=format_energy_value(exp_rows[idx][c_idx]),
-                    imported_energy=format_energy_value(imp_rows[idx][c_idx]),
+                    self_consumption=_opt_energy(sc_rows[idx][c_idx]),
+                    exported_energy=_opt_energy(exp_rows[idx][c_idx]),
+                    imported_energy=_opt_energy(imp_rows[idx][c_idx]),
                 )
                 for c_idx in range(n_cups)
             ]
@@ -880,9 +906,9 @@ class DataCurator:
             records.append(
                 CuratedHourRecord(
                     timestamp=ts_str,
-                    generation=format_energy_value(gen_rows[idx]),
+                    generation=_opt_energy(gen_rows[idx]),
                     cups=cups_readings,
-                    total_consumption=format_energy_value(hour_sum_rows[idx]),
+                    total_consumption=_opt_energy(hour_sum_rows[idx]),
                     temperature=temp_val,
                     cloud_cover=cloud_val,
                     weather_code=code_val,

@@ -89,7 +89,7 @@ Para el suministro principal, `esd` adopta $\max(C_{\text{DATADIS}}, C_{\text{in
 
 ### 1. Detección de Falsos Ceros y Resiliencia ante Caídas de Telemetría
 En el suministro principal, el medidor del inversor capta la carga física mientras el autoconsumo tras el contador lleva a cero la lectura DATADIS. Cuatro salvaguardas blindan el cálculo frente a fallos de sensor:
-- **Saneamiento de Caídas Parciales:** Si el sensor de producción FV cae a mitad de hora mientras la red registra exportación ($G_{\text{FV}} < E_{\text{exportada}}$), la producción corrupta y el falso cero del inversor se sanean antes de optimizar.
+- **Preservación No Destructiva y Aviso de Telemetría:** Las lecturas brutas del inversor (`Rendimiento FV`, `Consumo`, `Autoconsumo`, `Exportada`) y los intervalos en blanco se conservan íntegros sin rellenar con ceros ni sobrescribir datos; las horas físicamente imposibles ($G_{\text{FV}} < E_{\text{exportada}}$) se señalan de forma no destructiva en `esd doctor` y el informe HTML, y los ficheros solapados seleccionan una fila autoritativa única en lugar de mezclar máximos por columna.
 - **Protección contra Ceros por Apagón:** La reconciliación ($\max(C_{\text{DATADIS}}, C_{\text{inversor}})$) nunca sustituye una lectura fiscal positiva DATADIS por un cero provocado por desconexión del registrador.
 - **Respaldo Quincenal (`MIN_FORTNIGHT_SOLAR_DAYS = 5`):** Toda quincena (`01-1`..`12-2`) con menos de 5 días solares activos adopta automáticamente los coeficientes $\beta_i$ del mes completo evitando sobreajustes.
 - **Auditoría Previa de Apagones (`esd doctor`):** Emite advertencia automática cuando la serie solar presenta $\ge 48$ horas consecutivas a cero.

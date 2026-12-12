@@ -196,11 +196,11 @@ class GenerationRecord:
     """
 
     timestamp: str
-    generation: float | int
+    generation: float | int | None
     consumption: float | int | None = None
-    self_consumption: float | int = 0
-    exported_energy: float | int = 0
-    imported_energy: float | int = 0
+    self_consumption: float | int | None = None
+    exported_energy: float | int | None = None
+    imported_energy: float | int | None = None
 
 
 @dataclass
@@ -298,7 +298,7 @@ class GenerationDataset:
         df_clean["timestamp"] = df_clean["timestamp"].astype(str).str.strip()
         df_clean = df_clean.sort_values("timestamp").reset_index(drop=True)
 
-        gen_series = _clean_numeric_series(df_clean["generation"]).fillna(0.0)
+        gen_series = _clean_numeric_series(df_clean["generation"])
         has_cons = "consumption" in df_clean.columns and bool(
             _clean_numeric_series(df_clean["consumption"]).notna().any()
         )
@@ -308,19 +308,19 @@ class GenerationDataset:
             else pd.Series([None] * len(df_clean), index=df_clean.index)
         )
         sc_series = (
-            _clean_numeric_series(df_clean["self_consumption"]).fillna(0.0)
+            _clean_numeric_series(df_clean["self_consumption"])
             if "self_consumption" in df_clean.columns
-            else pd.Series(0.0, index=df_clean.index)
+            else pd.Series([None] * len(df_clean), index=df_clean.index)
         )
         exp_series = (
-            _clean_numeric_series(df_clean["exported_energy"]).fillna(0.0)
+            _clean_numeric_series(df_clean["exported_energy"])
             if "exported_energy" in df_clean.columns
-            else pd.Series(0.0, index=df_clean.index)
+            else pd.Series([None] * len(df_clean), index=df_clean.index)
         )
         imp_series = (
-            _clean_numeric_series(df_clean["imported_energy"]).fillna(0.0)
+            _clean_numeric_series(df_clean["imported_energy"])
             if "imported_energy" in df_clean.columns
-            else pd.Series(0.0, index=df_clean.index)
+            else pd.Series([None] * len(df_clean), index=df_clean.index)
         )
 
         records: list[GenerationRecord] = []
@@ -339,29 +339,44 @@ class GenerationDataset:
             imp_series,
             strict=False,
         ):
-            g_float = float(g_val)
-            sc_float = max(0.0, float(sc_val))
-            exp_float = max(0.0, float(exp_val))
-            imp_float = max(0.0, float(imp_val))
+            g_formatted: float | int | None = None
+            if pd.notna(g_val):
+                g_float = float(g_val)
+                total_gen += g_float
+                g_formatted = format_energy_value(g_float)
+
             c_formatted: float | int | None = None
             if has_cons and pd.notna(c_val):
                 c_float = float(c_val)
                 total_cons += c_float
                 c_formatted = format_energy_value(c_float)
 
-            total_gen += g_float
-            total_sc += sc_float
-            total_exp += exp_float
-            total_imp += imp_float
+            sc_formatted: float | int | None = None
+            if pd.notna(sc_val):
+                sc_float = float(sc_val)
+                total_sc += sc_float
+                sc_formatted = format_energy_value(sc_float)
+
+            exp_formatted: float | int | None = None
+            if pd.notna(exp_val):
+                exp_float = float(exp_val)
+                total_exp += exp_float
+                exp_formatted = format_energy_value(exp_float)
+
+            imp_formatted: float | int | None = None
+            if pd.notna(imp_val):
+                imp_float = float(imp_val)
+                total_imp += imp_float
+                imp_formatted = format_energy_value(imp_float)
 
             records.append(
                 GenerationRecord(
                     timestamp=str(ts),
-                    generation=format_energy_value(g_float),
+                    generation=g_formatted,
                     consumption=c_formatted,
-                    self_consumption=format_energy_value(sc_float),
-                    exported_energy=format_energy_value(exp_float),
-                    imported_energy=format_energy_value(imp_float),
+                    self_consumption=sc_formatted,
+                    exported_energy=exp_formatted,
+                    imported_energy=imp_formatted,
                 )
             )
 
@@ -394,7 +409,7 @@ class ConsumptionRecord:
     timestamp: str
     cups_id: str
     use: str = ""
-    consumption: float | int = 0
+    consumption: float | int | None = None
 
 
 @dataclass
@@ -490,7 +505,7 @@ class ConsumptionDataset:
                     df_clean.loc[empty_mask, "cups_id"].map(cups_uses).fillna("")
                 )
 
-        cons_series = _clean_numeric_series(df_clean["consumption"]).fillna(0.0)
+        cons_series = _clean_numeric_series(df_clean["consumption"])
         df_clean["_cons_num"] = cons_series
 
         df_clean = _sort_by_timestamp_use_cups(df_clean, ["timestamp", "use", "cups_id"])
@@ -505,7 +520,7 @@ class ConsumptionDataset:
                 timestamp=ts,
                 cups_id=cid,
                 use=use_val,
-                consumption=format_energy_value(c_val),
+                consumption=format_energy_value(c_val) if pd.notna(c_val) else None,
             )
             for ts, cid, use_val, c_val in zip(
                 df_clean["timestamp"].tolist(),
@@ -550,12 +565,12 @@ class CuratedCupsReading:
 
     id: str
     use: str
-    consumption: float | int
+    consumption: float | int | None
     primary: bool = False
     reconciled: bool = False
-    self_consumption: float | int = 0
-    exported_energy: float | int = 0
-    imported_energy: float | int = 0
+    self_consumption: float | int | None = 0
+    exported_energy: float | int | None = 0
+    imported_energy: float | int | None = 0
 
 
 @dataclass
@@ -574,9 +589,9 @@ class CuratedHourRecord:
     """
 
     timestamp: str
-    generation: float | int
+    generation: float | int | None
     cups: list[CuratedCupsReading] = field(default_factory=list)
-    total_consumption: float | int = 0
+    total_consumption: float | int | None = 0
     temperature: float | None = None
     cloud_cover: int | float | None = None
     weather_code: int | None = None
@@ -624,12 +639,12 @@ class CuratedDataset:
         ts_col: list[str] = []
         cups_col: list[str] = []
         use_col: list[str] = []
-        cons_col: list[float | int] = []
-        comm_col: list[float | int] = []
-        gen_col: list[float | int] = []
-        sc_col: list[float | int] = []
-        exp_col: list[float | int] = []
-        imp_col: list[float | int] = []
+        cons_col: list[float | int | None] = []
+        comm_col: list[float | int | None] = []
+        gen_col: list[float | int | None] = []
+        sc_col: list[float | int | None] = []
+        exp_col: list[float | int | None] = []
+        imp_col: list[float | int | None] = []
         temp_col: list[float | None] = []
         cloud_col: list[int | float | None] = []
         wcode_col: list[int | None] = []

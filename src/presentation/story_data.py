@@ -150,6 +150,7 @@ class GenerationHistoryData:
     years: list[int]
     by_year: dict[int, MonthlySeriesYear]
     solar_hours_demand_by_month: list[float | None]
+    telemetry_anomaly_hours: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -639,9 +640,7 @@ def _prepare_consumption_df(
                 {
                     "timestamp": consumption_df[ts_col],
                     "cups_id": consumption_df[cups_col].astype(str).str.strip(),
-                    "_val": clean_numeric_series(consumption_df[val_col], fill_na=0.0).astype(
-                        float
-                    ),
+                    "_val": clean_numeric_series(consumption_df[val_col]).astype(float),
                 }
             )
             if active_cups_set:
@@ -661,9 +660,7 @@ def _prepare_consumption_df(
                 var_name="cups_id",
                 value_name="_val",
             )
-            melted["_val"] = (
-                pd.to_numeric(melted["_val"], errors="coerce").fillna(0.0).astype(float)
-            )
+            melted["_val"] = pd.to_numeric(melted["_val"], errors="coerce").astype(float)
             df_src = melted
 
     if df_src is None or df_src.empty:
@@ -672,6 +669,7 @@ def _prepare_consumption_df(
     ts_clean, codes, year_uniq, month_uniq, day_uniq, valid_mask = _extract_calendar_columns(
         df_src["timestamp"]
     )
+    valid_mask = valid_mask & df_src["_val"].notna().to_numpy()
     if not bool(valid_mask.any()):
         return None, 0, 0.0
 
@@ -853,6 +851,36 @@ def _build_generation_history(
             )
             solar_demand_by_month[idx] = round(float(sol_dem), 2)
 
+    telemetry_anomaly_hours = 0
+    if generation_df is not None and not generation_df.empty:
+        g_col = (
+            "generation"
+            if "generation" in generation_df.columns
+            else ("generation_kwh" if "generation_kwh" in generation_df.columns else None)
+        )
+        e_col = (
+            "exported_energy"
+            if "exported_energy" in generation_df.columns
+            else ("exported_energy_kwh" if "exported_energy_kwh" in generation_df.columns else None)
+        )
+        if g_col is not None and e_col is not None:
+            g_vals = clean_numeric_series(generation_df[g_col])
+            e_vals = clean_numeric_series(generation_df[e_col])
+            telemetry_anomaly_hours = int(
+                (g_vals.notna() & e_vals.notna() & ((g_vals + 1e-4) < e_vals)).sum()
+            )
+    elif (
+        aligned_dataset is not None
+        and not aligned_dataset.data.empty
+        and "generation_kwh" in aligned_dataset.data.columns
+        and "exported_energy" in aligned_dataset.data.columns
+    ):
+        g_vals = pd.to_numeric(aligned_dataset.data["generation_kwh"], errors="coerce")
+        e_vals = pd.to_numeric(aligned_dataset.data["exported_energy"], errors="coerce")
+        telemetry_anomaly_hours = int(
+            (g_vals.notna() & e_vals.notna() & ((g_vals + 1e-4) < e_vals)).sum()
+        )
+
     df_src: pd.DataFrame | None = None
     if generation_df is not None and not generation_df.empty:
         val_col = (
@@ -864,7 +892,7 @@ def _build_generation_history(
             df_src = pd.DataFrame(
                 {
                     "timestamp": generation_df["timestamp"],
-                    "_val": clean_numeric_series(generation_df[val_col], fill_na=0.0).astype(float),
+                    "_val": clean_numeric_series(generation_df[val_col]).astype(float),
                 }
             )
     elif (
@@ -875,9 +903,9 @@ def _build_generation_history(
         df_src = pd.DataFrame(
             {
                 "timestamp": aligned_dataset.data.index,
-                "_val": pd.to_numeric(aligned_dataset.data["generation_kwh"], errors="coerce")
-                .fillna(0.0)
-                .to_numpy(dtype=float),
+                "_val": pd.to_numeric(
+                    aligned_dataset.data["generation_kwh"], errors="coerce"
+                ).to_numpy(dtype=float),
             }
         )
 
@@ -885,6 +913,7 @@ def _build_generation_history(
         _, codes, year_uniq, month_uniq, day_uniq, valid_mask = _extract_calendar_columns(
             df_src["timestamp"]
         )
+        valid_mask = valid_mask & df_src["_val"].notna().to_numpy()
         if bool(valid_mask.any()):
             df_valid = df_src.loc[valid_mask].copy()
             valid_codes = codes[valid_mask]
@@ -905,6 +934,7 @@ def _build_generation_history(
                 years=years,
                 by_year=by_year,
                 solar_hours_demand_by_month=solar_demand_by_month,
+                telemetry_anomaly_hours=telemetry_anomaly_hours,
             )
 
     fallback_year = _fallback_year_from_summary(ingestion_summary)
@@ -1788,6 +1818,7 @@ def story_context_to_json_payload(
             "years": gen.years,
             "by_year": {str(y): _serialize_series(s) for y, s in gen.by_year.items()},
             "solar_hours_demand_by_month": gen.solar_hours_demand_by_month,
+            "telemetry_anomaly_hours": gen.telemetry_anomaly_hours,
         },
         "weather": {
             "has_data": weather.has_data,

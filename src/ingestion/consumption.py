@@ -370,8 +370,8 @@ class DatadisConsumptionLoader:
             }
         )
 
-        # Parse numeric consumption (handling decimal comma, dot, quotes, and spaces)
-        clean_df["consumption_kwh"] = clean_numeric_series(clean_df["consumo_raw"], fill_na=0.0)
+        # Parse numeric consumption (handling decimal comma, dot, quotes, and spaces) without zero-filling
+        clean_df["consumption_kwh"] = clean_numeric_series(clean_df["consumo_raw"])
 
         # Normalize unique fecha strings once instead of running 3 regexes over all rows
         fecha_codes, uniq_fecha = pd.factorize(clean_df["fecha"], sort=False)
@@ -479,7 +479,7 @@ class DatadisConsumptionLoader:
         dst_summed = (
             df.loc[dst_mask]
             .groupby(["cups", "timestamp"], as_index=False, sort=False)["consumption_kwh"]
-            .sum()
+            .sum(min_count=1)
         )
         return pd.concat([non_dst, dst_summed], ignore_index=True)[df.columns]
 
@@ -488,7 +488,17 @@ class DatadisConsumptionLoader:
         """Concatenate parsed DataFrames, conserve autumn DST energy, deduplicate, and filter."""
         consolidated = [DatadisConsumptionLoader.consolidate_autumn_dst(df) for df in dfs]
         combined = pd.concat(consolidated, ignore_index=True)
-        combined = combined.drop_duplicates(subset=["cups", "timestamp"], keep="last")
+        if not combined.empty:
+            combined["_has_val"] = combined["consumption_kwh"].notna().astype(int)
+            combined["_row_order"] = range(len(combined))
+            combined = (
+                combined.sort_values(
+                    by=["cups", "timestamp", "_has_val", "_row_order"],
+                    kind="mergesort",
+                )
+                .drop_duplicates(subset=["cups", "timestamp"], keep="last")
+                .drop(columns=["_has_val", "_row_order"])
+            )
         combined = combined.sort_values(by=["cups", "timestamp"]).reset_index(drop=True)
         if year is not None:
             combined = combined[combined["timestamp"].str.startswith(f"{year:04d}-")].reset_index(

@@ -171,6 +171,8 @@ def build_story_i18n(version: str = "dev") -> dict[str, dict[str, Any]]:
             "gen_imp_co2_lbl": "Emisiones evitadas",
             "gen_imp_ev_lbl": "Movilidad limpia equiv.",
             "gen_imp_note": "Equivalencias orientativas para España (IDAE / REE): ~3.300 kWh/año por hogar, ~0,20 kg CO₂/kWh de red evitados y ~6 km/kWh en coche eléctrico.",
+            "gen_telemetry_anomaly_title": "Aviso de telemetría del inversor:",
+            "gen_telemetry_anomaly_body_tpl": "{count} hora(s) registraron producción FV inferior a la energía exportada (posible fallo parcial de telemetría). Las lecturas brutas se conservan íntegras sin alteración.",
             "ch5_badge": "Capítulo 5",
             "ch5_title": "Cómo repartimos el sol entre los contadores",
             "why_equal_title": "💡 ¿Por qué no repartimos siempre a partes iguales?",
@@ -444,6 +446,8 @@ def build_story_i18n(version: str = "dev") -> dict[str, dict[str, Any]]:
             "gen_imp_co2_lbl": "CO₂ Emissions Avoided",
             "gen_imp_ev_lbl": "EV Driving Equivalent",
             "gen_imp_note": "Indicative Spain benchmarks (IDAE / REE): ~3,300 kWh/yr typical household, ~0.20 kg CO₂/kWh grid displacement, ~6 km/kWh EV.",
+            "gen_telemetry_anomaly_title": "Inverter Telemetry Notice:",
+            "gen_telemetry_anomaly_body_tpl": "{count} hour(s) reported PV generation lower than grid export (possible partial-outage telemetry glitch). Raw readings are preserved verbatim without alteration.",
             "ch5_badge": "Chapter 5",
             "ch5_title": "Sharing the Sun: How Smart Coefficients Work",
             "why_equal_title": "💡 Why NOT Split Everything Equally?",
@@ -2914,6 +2918,13 @@ _SCRIPT_BODY: str = """
             }
 
             updateDynamicNarrative();
+            const anomBody = document.getElementById('gen-telemetry-anomaly-body');
+            if (anomBody && STORY.generation && typeof STORY.generation.telemetry_anomaly_hours === 'number') {
+                anomBody.textContent = I18N[lang].gen_telemetry_anomaly_body_tpl.replace(
+                    '{count}',
+                    String(STORY.generation.telemetry_anomaly_hours)
+                );
+            }
             renderConsumptionSection();
             renderWeatherSection();
             renderGenerationSection();
@@ -3008,6 +3019,13 @@ _SCRIPT_BODY: str = """
             } catch (_) {}
 
             updateDynamicNarrative();
+            const anomBody = document.getElementById('gen-telemetry-anomaly-body');
+            if (anomBody && STORY.generation && typeof STORY.generation.telemetry_anomaly_hours === 'number') {
+                anomBody.textContent = I18N[lang].gen_telemetry_anomaly_body_tpl.replace(
+                    '{count}',
+                    String(STORY.generation.telemetry_anomaly_hours)
+                );
+            }
             renderConsumptionSection();
             renderWeatherSection();
             renderGenerationSection();
@@ -3111,6 +3129,18 @@ def generate_story_html_report(
     else:
         prev_uplift_impact_html = (
             "<div class='prev-impact-note' id='prev-uplift-impact' style='display:none;'></div>"
+        )
+
+    telemetry_anomaly_html = ""
+    if ctx.generation_history.telemetry_anomaly_hours > 0:
+        telemetry_anomaly_html = (
+            "<div class='callout' id='gen-telemetry-anomaly' role='status'>"
+            "<span aria-hidden='true'>⚠️</span>"
+            "<div>"
+            f"<h3 data-i18n='gen_telemetry_anomaly_title'>{ui['gen_telemetry_anomaly_title']}</h3>"
+            f"<p id='gen-telemetry-anomaly-body'>{escape(ui['gen_telemetry_anomaly_body_tpl'].format(count=ctx.generation_history.telemetry_anomaly_hours))}</p>"
+            "</div>"
+            "</div>"
         )
 
     story_payload = story_context_to_json_payload(ctx, opt_result, prec)
@@ -3323,6 +3353,7 @@ def generate_story_html_report(
                 <p class="chapter-intro" data-i18n="ch4_intro">{ui["ch4_intro"]}</p>
             </div>
             <div class="callout callout-solar" id="gen-dynamic-insight" aria-live="polite" style="display:none;"></div>
+            {telemetry_anomaly_html}
             <div class="chart-card-box">
                 <div id="gen-subcontrols" class="subcontrols-bar"></div>
                 <div class="chart-container">

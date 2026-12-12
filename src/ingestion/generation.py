@@ -189,26 +189,12 @@ class HuaweiGenerationLoader:
         # Clean timestamps: remove ' DST' suffix and normalize whitespace
         timestamps = clean_df[ts_col].astype(str).str.replace(" DST", "", regex=False).str.strip()
 
-        # Parse generation values
-        gen_values = clean_numeric_series(clean_df[gen_col], fill_na=0.0)
-
+        # Parse numeric telemetry without silent zero-filling
+        gen_values = clean_numeric_series(clean_df[gen_col])
         cons_values = clean_numeric_series(clean_df[cons_col]) if cons_col else None
-        self_cons_values = (
-            clean_numeric_series(clean_df[self_cons_col], fill_na=0.0) if self_cons_col else None
-        )
-        exp_values = clean_numeric_series(clean_df[exp_col], fill_na=0.0) if exp_col else None
-        imp_values = clean_numeric_series(clean_df[imp_col], fill_na=0.0) if imp_col else None
-
-        # Sanitize corrupted partial-outage telemetry hours where reported PV generation
-        # is physically less than exported energy (inverter yield dropout mid-hour).
-        if exp_values is not None:
-            corrupted_mask = (gen_values + 1e-4) < exp_values
-            if corrupted_mask.any():
-                gen_values = gen_values.mask(corrupted_mask, 0.0)
-                if cons_values is not None:
-                    cons_values = cons_values.mask(corrupted_mask, float("nan"))
-                if self_cons_values is not None:
-                    self_cons_values = self_cons_values.mask(corrupted_mask, 0.0)
+        self_cons_values = clean_numeric_series(clean_df[self_cons_col]) if self_cons_col else None
+        exp_values = clean_numeric_series(clean_df[exp_col]) if exp_col else None
+        imp_values = clean_numeric_series(clean_df[imp_col]) if imp_col else None
 
         data_dict: dict[str, object] = {
             "timestamp": timestamps,
@@ -271,6 +257,38 @@ class HuaweiGenerationLoader:
         )
         return pd.concat([non_dst, dst_summed], ignore_index=True)[df.columns]
 
+    @staticmethod
+    def deduplicate_authoritative(df: pd.DataFrame) -> pd.DataFrame:
+        """Deduplicate timestamps across overlapping files by selecting an authoritative row."""
+        if df.empty or "timestamp" not in df.columns:
+            return df
+
+        telemetry_cols = [
+            col
+            for col in (
+                "generation_kwh",
+                "consumption_kwh",
+                "self_consumption_kwh",
+                "exported_energy_kwh",
+                "imported_energy_kwh",
+            )
+            if col in df.columns
+        ]
+        work = df.copy()
+        work["_has_gen"] = (
+            work["generation_kwh"].notna().astype(int) if "generation_kwh" in work.columns else 0
+        )
+        work["_non_null_cnt"] = work[telemetry_cols].notna().sum(axis=1) if telemetry_cols else 0
+        work["_row_order"] = range(len(work))
+
+        work = work.sort_values(
+            by=["timestamp", "_has_gen", "_non_null_cnt", "_row_order"],
+            kind="mergesort",
+        ).drop_duplicates(subset=["timestamp"], keep="last")
+
+        work = work.drop(columns=["_has_gen", "_non_null_cnt", "_row_order"])
+        return work.sort_values("timestamp").reset_index(drop=True)
+
     def load_all(self) -> pd.DataFrame:
         """Load, validate, and deduplicate all generation reports in the directory.
 
@@ -283,22 +301,4 @@ class HuaweiGenerationLoader:
         dfs = [self.consolidate_autumn_dst(self.parse_file(f)) for f in files]
 
         combined = pd.concat(dfs, ignore_index=True)
-
-        # Deduplicate timestamps across overlapping reports, keeping max values
-        agg_rules: dict[str, str] = {"generation_kwh": "max"}
-        if "consumption_kwh" in combined.columns:
-            agg_rules["consumption_kwh"] = "max"
-        if "self_consumption_kwh" in combined.columns:
-            agg_rules["self_consumption_kwh"] = "max"
-        if "exported_energy_kwh" in combined.columns:
-            agg_rules["exported_energy_kwh"] = "max"
-        if "imported_energy_kwh" in combined.columns:
-            agg_rules["imported_energy_kwh"] = "max"
-
-        combined = (
-            combined.groupby("timestamp", as_index=False)
-            .agg(agg_rules)
-            .sort_values("timestamp")
-            .reset_index(drop=True)
-        )
-        return combined
+        return self.deduplicate_authoritative(combined)

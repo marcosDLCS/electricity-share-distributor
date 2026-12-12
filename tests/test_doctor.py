@@ -485,3 +485,46 @@ def test_doctor_consumption_only_audit_without_generation(tmp_path: Path) -> Non
     assert report_empty.generation_result is None
     assert report_empty.can_calculate is False
     assert report_empty.overall_status == "warning"
+
+
+def test_doctor_flags_physically_impossible_telemetry_non_destructively(tmp_path: Path) -> None:
+    """Flag gen < exported hours in DataDoctor without altering raw generation telemetry."""
+    c_dir = tmp_path / "consumption"
+    g_dir = tmp_path / "generation"
+    c_dir.mkdir()
+    g_dir.mkdir()
+
+    cups = "ES0021000000000001AA"
+    (c_dir / f"{cups}.csv").write_text(
+        "\n".join(
+            [
+                "CUPS;Fecha;Hora;Consumo_kWh;Metodo;Tipo",
+                f"{cups};2026/09/01;15:00;1,000;IBERDROLA;R",
+                f"{cups};2026/09/01;16:00;1,000;IBERDROLA;R",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Informe de plantas", "", "", "", "", ""])
+    ws.append(
+        [
+            "Período estadístico",
+            "Rendimiento FV (kWh)",
+            "Consumo (kWh)",
+            "Autoconsumo (kWh)",
+            "Energía exportada (kWh)",
+            "Importación (kWh)",
+        ]
+    )
+    ws.append(["2026-09-01 14:00:00", 27.84, 0.0, 0.0, 49.74, 0.0])
+    ws.append(["2026-09-01 15:00:00", 56.33, 17.64, 17.64, 38.69, 0.0])
+    wb.save(g_dir / "gen.xlsx")
+
+    report = DataDoctor(consumption_dir=c_dir, generation_dir=g_dir, weather_dir=None).diagnose()
+    assert report.generation_result is not None
+    assert report.generation_result.status == "warning"
+    assert report.generation_result.telemetry_anomalies == 1
+    assert any("physically impossible telemetry" in n for n in report.generation_result.notes)

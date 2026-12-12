@@ -349,8 +349,8 @@ def test_consumption_loader_single_digit_spanish_dates(tmp_path: Path) -> None:
         assert parsed["timestamp"].iloc[0] == expected_ts
 
 
-def test_generation_loader_sanitizes_corrupted_partial_outage_hours(tmp_path: Path) -> None:
-    """Verify corrupted hours where reported PV generation < exported energy are sanitized."""
+def test_generation_loader_preserves_raw_partial_outage_hours(tmp_path: Path) -> None:
+    """Verify raw telemetry hours where reported PV generation < exported energy are preserved verbatim."""
     xlsx_file = tmp_path / "Informe_planta_partial_outage.xlsx"
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -365,7 +365,7 @@ def test_generation_loader_sanitizes_corrupted_partial_outage_hours(tmp_path: Pa
             "Importación (kWh)",
         ]
     )
-    # Hour 15:00: partial reconnect where FV (27.84) < Exported (49.74) and Consumo was clamped to 0.0
+    # Hour 15:00: partial reconnect where FV (27.84) < Exported (49.74) and Consumo is 0.0
     ws.append(["2026-09-01 15:00:00", 27.84, 0.0, 0.0, 49.74, 0.0])
     # Hour 16:00: normal full hour where FV (56.33) >= Exported (38.69) and Consumo is 17.64
     ws.append(["2026-09-01 16:00:00", 56.33, 17.64, 17.64, 38.69, 0.0])
@@ -373,9 +373,11 @@ def test_generation_loader_sanitizes_corrupted_partial_outage_hours(tmp_path: Pa
 
     df = HuaweiGenerationLoader.parse_file(xlsx_file)
     assert len(df) == 2
-    # Corrupted hour 15:00 has generation zeroed and consumption set to NaN
-    assert df["generation_kwh"].iloc[0] == 0.0
-    assert df["consumption_kwh"].isna().iloc[0]
+    # Hour 15:00 raw telemetry is preserved verbatim without silent zeroing or NaN masking
+    assert df["generation_kwh"].iloc[0] == 27.84
+    assert df["consumption_kwh"].iloc[0] == 0.0
+    assert df["self_consumption_kwh"].iloc[0] == 0.0
+    assert df["exported_energy_kwh"].iloc[0] == 49.74
     # Valid hour 16:00 is preserved intact
     assert df["generation_kwh"].iloc[1] == 56.33
     assert df["consumption_kwh"].iloc[1] == 17.64
@@ -641,3 +643,127 @@ def test_generation_loader_autumn_dst_conserves_energy_and_dedups_overlaps(
     df_overlap = HuaweiGenerationLoader(overlap_dir).load_all()
     assert len(df_overlap) == 24
     assert df_overlap["generation_kwh"].sum() == pytest.approx(27.0)
+
+
+def test_generation_loader_authoritative_dedup_no_column_max_mixing(tmp_path: Path) -> None:
+    """Select an authoritative row on overlapping timestamps instead of mixing column-wise max values."""
+
+    def _write_file(path: Path, rows: list[list[object]]) -> None:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["Informe de plantas_MOCK", "", "", "", "", ""])
+        ws.append(
+            [
+                "Período estadístico",
+                "Rendimiento FV (kWh)",
+                "Consumo (kWh)",
+                "Autoconsumo (kWh)",
+                "Energía exportada (kWh)",
+                "Importación (kWh)",
+            ]
+        )
+        for row in rows:
+            ws.append(row)
+        wb.save(path)
+
+    # File A: hour 10:00 has complete row (lower gen=8.0, higher exp=5.0); hour 11:00 is incomplete (missing gen)
+    _write_file(
+        tmp_path / "a_first.xlsx",
+        [
+            ["2026-06-01 10:00:00", 8.0, 4.0, 3.0, 5.0, 1.0],
+            ["2026-06-01 11:00:00", None, 2.0, None, None, None],
+        ],
+    )
+    # File B: hour 10:00 has complete row (gen=10.0, exp=4.0); hour 11:00 has complete row
+    _write_file(
+        tmp_path / "b_second.xlsx",
+        [
+            ["2026-06-01 10:00:00", 10.0, 6.0, 6.0, 4.0, 0.0],
+            ["2026-06-01 11:00:00", 12.0, 5.0, 5.0, 7.0, 0.0],
+        ],
+    )
+    # File C: hour 10:00 has partial/incomplete row (gen=15.0, missing self/exp/imp) -> File B is more complete
+    _write_file(
+        tmp_path / "c_partial.xlsx",
+        [
+            ["2026-06-01 10:00:00", 15.0, None, None, None, None],
+        ],
+    )
+
+    df = HuaweiGenerationLoader(tmp_path).load_all()
+    assert len(df) == 2
+
+    # Hour 10:00 must pick authoritative File B row intact (not gen=15 from C or exp=5 from A)
+    row_10 = df[df["timestamp"] == "2026-06-01 10:00:00"].iloc[0]
+    assert row_10["generation_kwh"] == pytest.approx(10.0)
+    assert row_10["consumption_kwh"] == pytest.approx(6.0)
+    assert row_10["self_consumption_kwh"] == pytest.approx(6.0)
+    assert row_10["exported_energy_kwh"] == pytest.approx(4.0)
+    assert row_10["imported_energy_kwh"] == pytest.approx(0.0)
+
+    # Hour 11:00 picks File B (non-null generation_kwh over File A's NaN)
+    row_11 = df[df["timestamp"] == "2026-06-01 11:00:00"].iloc[0]
+    assert row_11["generation_kwh"] == pytest.approx(12.0)
+
+
+def test_ingestion_preserves_missing_readings_as_nan(tmp_path: Path) -> None:
+    """Verify blank or unparseable consumption and generation readings remain NaN (never zero-filled)."""
+    cons_dir = tmp_path / "cons"
+    cons_dir.mkdir()
+    cups = "ES0021000000000001AA"
+    # Includes blank cell, malformed cell, and autumn DST where both 02:00 slots are blank
+    lines = [
+        "cups;fecha;hora;consumo_kWh;metodoObtencion",
+        f'"{cups}";"2026/10/24";"01:00";"1,500";Real',
+        f'"{cups}";"2026/10/24";"02:00";"";Real',
+        f'"{cups}";"2026/10/24";"03:00";"N/A";Real',
+        f'"{cups}";"2026/10/25";"01:00";"0,500";Real',
+        f'"{cups}";"2026/10/25";"02:00";"0,500";Real',
+        f'"{cups}";"2026/10/25";"03:00";"";Real',
+        f'"{cups}";"2026/10/25";"04:00";"";Real',
+    ]
+    for h in range(5, 26):
+        lines.append(f'"{cups}";"2026/10/25";"{h:02d}:00";"0,500";Real')
+    (cons_dir / "missing.csv").write_text("\n".join(lines), encoding="utf-8")
+
+    cons_df = DatadisConsumptionLoader(cons_dir).load_all()
+    assert (
+        cons_df.loc[cons_df["timestamp"] == "2026-10-24 00:00:00", "consumption_kwh"].iloc[0] == 1.5
+    )
+    assert pd.isna(
+        cons_df.loc[cons_df["timestamp"] == "2026-10-24 01:00:00", "consumption_kwh"].iloc[0]
+    )
+    assert pd.isna(
+        cons_df.loc[cons_df["timestamp"] == "2026-10-24 02:00:00", "consumption_kwh"].iloc[0]
+    )
+    # Autumn DST repeated 02:00 with both slots NaN must stay NaN (not 0.0)
+    assert pd.isna(
+        cons_df.loc[cons_df["timestamp"] == "2026-10-25 02:00:00", "consumption_kwh"].iloc[0]
+    )
+
+    gen_dir = tmp_path / "gen"
+    gen_dir.mkdir()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Informe de plantas_MOCK", "", "", "", "", ""])
+    ws.append(
+        [
+            "Período estadístico",
+            "Rendimiento FV (kWh)",
+            "Consumo (kWh)",
+            "Autoconsumo (kWh)",
+            "Energía exportada (kWh)",
+            "Importación (kWh)",
+        ]
+    )
+    ws.append(["2026-10-24 00:00:00", None, None, None, None, None])
+    ws.append(["2026-10-24 01:00:00", 5.2, 2.1, 2.1, 3.1, 0.0])
+    wb.save(gen_dir / "gen.xlsx")
+
+    gen_df = HuaweiGenerationLoader(gen_dir).load_all()
+    row_0 = gen_df[gen_df["timestamp"] == "2026-10-24 00:00:00"].iloc[0]
+    assert pd.isna(row_0["generation_kwh"])
+    assert pd.isna(row_0["consumption_kwh"])
+    assert pd.isna(row_0["self_consumption_kwh"])
+    assert pd.isna(row_0["exported_energy_kwh"])
+    assert pd.isna(row_0["imported_energy_kwh"])

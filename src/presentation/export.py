@@ -126,7 +126,7 @@ def _extract_generation_source_df(
             return pd.DataFrame(
                 {
                     "timestamp": generation_df["timestamp"],
-                    "_val": clean_numeric_series(generation_df[val_col], fill_na=0.0).astype(float),
+                    "_val": clean_numeric_series(generation_df[val_col]).astype(float),
                 }
             )
     if (
@@ -137,9 +137,9 @@ def _extract_generation_source_df(
         return pd.DataFrame(
             {
                 "timestamp": aligned_dataset.data.index,
-                "_val": pd.to_numeric(aligned_dataset.data["generation_kwh"], errors="coerce")
-                .fillna(0.0)
-                .to_numpy(dtype=float),
+                "_val": pd.to_numeric(
+                    aligned_dataset.data["generation_kwh"], errors="coerce"
+                ).to_numpy(dtype=float),
             }
         )
     return None
@@ -796,6 +796,7 @@ class ReportExporter:
             _, codes, year_uniq, month_uniq, day_uniq, valid_mask = _extract_calendar_columns(
                 df_src["timestamp"]
             )
+            valid_mask = valid_mask & df_src["_val"].notna().to_numpy()
             if bool(valid_mask.any()):
                 df_valid = df_src.loc[valid_mask].copy()
                 valid_codes = codes[valid_mask]
@@ -911,6 +912,7 @@ class ReportExporter:
             _, codes, year_uniq, month_uniq, day_uniq, valid_mask = _extract_calendar_columns(
                 df_src["timestamp"]
             )
+            valid_mask = valid_mask & df_src["_val"].notna().to_numpy()
             if bool(valid_mask.any()):
                 df_valid = df_src.loc[valid_mask].copy()
                 valid_codes = codes[valid_mask]

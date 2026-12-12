@@ -86,3 +86,31 @@ def test_aligner_no_overlap(tmp_path: Path) -> None:
     aligner = TimeSeriesAligner(c_df, g_df)
     with pytest.raises(AlignmentError, match="No overlapping hourly timestamps found"):
         aligner.align()
+
+
+def test_aligner_preserves_missing_nan_without_zero_filling() -> None:
+    """Verify missing CUPS consumption hours stay NaN in AlignedDataset while recording count."""
+    c1 = "ES0021000000000001AA"
+    c2 = "ES0021000000000002BB"
+    c_df = pd.DataFrame(
+        {
+            "cups": [c1, c1, c2],
+            "timestamp": [
+                "2026-05-01 10:00:00",
+                "2026-05-01 11:00:00",
+                "2026-05-01 10:00:00",
+            ],
+            "consumption_kwh": [2.0, 3.0, 1.5],
+        }
+    )
+    g_df = pd.DataFrame(
+        {
+            "timestamp": ["2026-05-01 10:00:00", "2026-05-01 11:00:00"],
+            "generation_kwh": [5.0, 6.0],
+        }
+    )
+
+    aligned = TimeSeriesAligner(c_df, g_df).align()
+    assert aligned.metadata.missing_hours_count == 1
+    assert pd.isna(aligned.data.loc["2026-05-01 11:00:00", c2])
+    assert aligned.data.loc["2026-05-01 11:00:00", c1] == 3.0

@@ -47,7 +47,7 @@ class DistributionOptimizer:
         for df in dfs:
             if df.empty or "generation_kwh" not in df.columns:
                 continue
-            sun_mask = df["generation_kwh"].values > 1e-4
+            sun_mask = np.nan_to_num(df["generation_kwh"].to_numpy(dtype=float), nan=0.0) > 1e-4
             if np.any(sun_mask):
                 sun_dates = pd.to_datetime(df.index[sun_mask]).date
                 active_dates.update(sun_dates)
@@ -78,10 +78,11 @@ class DistributionOptimizer:
             raise OptimizationError("No time steps provided for optimization.")
 
         # Identify sunlit hours (where generation > 0)
-        sun_indices = np.where(generation > 1e-4)[0]
+        g_num = np.nan_to_num(np.asarray(generation, dtype=float), nan=0.0)
+        sun_indices = np.where(g_num > 1e-4)[0]
         n_sun = len(sun_indices)
 
-        if n_sun == 0 or np.sum(generation) <= 0:
+        if n_sun == 0 or float(np.nansum(g_num)) <= 0:
             # No solar generation in this period: return uniform or bounded distribution with 1% floor
             raw = np.full(n_cups, 1.0 / n_cups)
             if constraints and constraints.is_active and cups_list:
@@ -121,8 +122,11 @@ class DistributionOptimizer:
                 "Linear programming optimization failed: Lower share bounds exceed 100%."
             )
 
-        sun_g = np.asarray(generation[sun_indices], dtype=float)
-        sun_c = np.maximum(0.0, np.asarray(consumption[sun_indices, :], dtype=float))
+        sun_g = np.asarray(g_num[sun_indices], dtype=float)
+        sun_c = np.maximum(
+            0.0,
+            np.nan_to_num(np.asarray(consumption[sun_indices, :], dtype=float), nan=0.0),
+        )
 
         ratios = sun_c / sun_g[:, np.newaxis]
         order = np.argsort(ratios, axis=0, kind="mergesort")
@@ -318,7 +322,7 @@ class DistributionOptimizer:
         if strategy == OptimizationStrategy.EQUAL:
             raw = np.full(n_cups, 1.0 / n_cups)
         elif strategy == OptimizationStrategy.CONSUMPTION_SHARE:
-            c_totals = np.sum(consumption, axis=0)
+            c_totals = np.nansum(np.asarray(consumption, dtype=float), axis=0)
             c_sum = np.sum(c_totals)
             raw = c_totals / c_sum if c_sum > 0 else np.full(n_cups, 1.0 / n_cups)
         else:
@@ -348,8 +352,8 @@ class DistributionOptimizer:
         override_betas: np.ndarray | None = None,
     ) -> CommunityMonthlyMetrics:
         """Evaluate and compute self-consumption metrics for a single month."""
-        consumption = df_month[cups_list].values
-        generation = df_month["generation_kwh"].values
+        consumption = np.nan_to_num(df_month[cups_list].to_numpy(dtype=float), nan=0.0)
+        generation = np.nan_to_num(df_month["generation_kwh"].to_numpy(dtype=float), nan=0.0)
 
         if override_betas is not None and len(override_betas) == len(cups_list):
             betas = override_betas
@@ -850,8 +854,8 @@ class DistributionOptimizer:
                 hourly_sums[h_str] = None
                 hourly_gen_totals[h_str] = 0.0
             else:
-                c_h = subset[cups_list].values
-                g_h = subset["generation_kwh"].values
+                c_h = np.nan_to_num(subset[cups_list].to_numpy(dtype=float), nan=0.0)
+                g_h = np.nan_to_num(subset["generation_kwh"].to_numpy(dtype=float), nan=0.0)
                 tot_g_h = float(np.sum(g_h))
                 hourly_gen_totals[h_str] = tot_g_h
 
@@ -919,15 +923,17 @@ class DistributionOptimizer:
         # -------------------------------------------------------------------------
         timestamps = aligned_df.index.tolist()
         t_steps = len(timestamps)
-        c_arr = aligned_df[cups_list].values
-        g_arr = aligned_df["generation_kwh"].values
+        c_arr = aligned_df[cups_list].to_numpy(dtype=float)
+        g_arr = aligned_df["generation_kwh"].to_numpy(dtype=float)
+        c_num = np.nan_to_num(c_arr, nan=0.0)
+        g_num = np.nan_to_num(g_arr, nan=0.0)
 
         if strategy == OptimizationStrategy.EQUAL:
             raw_betas = np.full((t_steps, n_cups), 1.0 / n_cups)
         else:
-            c_row_sums = np.sum(c_arr, axis=1, keepdims=True)
+            c_row_sums = np.sum(c_num, axis=1, keepdims=True)
             with np.errstate(divide="ignore", invalid="ignore"):
-                raw_betas = np.where(c_row_sums > 0, c_arr / c_row_sums, 1.0 / n_cups)
+                raw_betas = np.where(c_row_sums > 0, c_num / c_row_sums, 1.0 / n_cups)
 
         # Enforce bylaw constraints or 1% minimum share floor per CUPS row-by-row
         if constraints and constraints.is_active and cups_list:
@@ -943,7 +949,7 @@ class DistributionOptimizer:
 
         # Apply exact 2D Hare-Niemeyer rounding respecting constraints
         # In zero-generation hours (e.g. night hours), assign 1% to all and remainder to primary CUPS (bounded by constraints)
-        sun_mask = g_arr > 1e-6
+        sun_mask = g_num > 1e-6
         if pri_idx is not None:
             rounded_betas = np.empty_like(raw_betas)
             if np.any(sun_mask):
@@ -1071,8 +1077,8 @@ class DistributionOptimizer:
         if df.empty or n_cups == 0 or "generation_kwh" not in df.columns:
             return 0.0
 
-        c_arr = df[cups_list].to_numpy(dtype=float)
-        g_arr = df["generation_kwh"].to_numpy(dtype=float)
+        c_arr = np.nan_to_num(df[cups_list].to_numpy(dtype=float), nan=0.0)
+        g_arr = np.nan_to_num(df["generation_kwh"].to_numpy(dtype=float), nan=0.0)
 
         # Only hours with non-zero generation contribute to self-consumption
         sun_mask = g_arr > 1e-6
@@ -1200,19 +1206,29 @@ class DistributionOptimizer:
                 pooled_df = month_dfs[0] if len(month_dfs) == 1 else pd.concat(month_dfs)
 
                 g_val = (
-                    np.clip(pooled_df["generation_kwh"].to_numpy(dtype=float), 0.0, None)
+                    np.clip(
+                        np.nan_to_num(pooled_df["generation_kwh"].to_numpy(dtype=float), nan=0.0),
+                        0.0,
+                        None,
+                    )
                     if "generation_kwh" in pooled_df.columns
                     else None
                 )
                 c_pri = (
-                    np.clip(pooled_df[effective_primary].to_numpy(dtype=float), 0.0, None)
+                    np.clip(
+                        np.nan_to_num(pooled_df[effective_primary].to_numpy(dtype=float), nan=0.0),
+                        0.0,
+                        None,
+                    )
                     if effective_primary and effective_primary in pooled_df.columns
                     else None
                 )
 
                 if has_curated_sc and "self_consumption" in pooled_df.columns:
                     sc_vals = np.clip(
-                        pooled_df["self_consumption"].to_numpy(dtype=float), 0.0, None
+                        np.nan_to_num(pooled_df["self_consumption"].to_numpy(dtype=float), nan=0.0),
+                        0.0,
+                        None,
                     )
                     if g_val is not None:
                         sc_vals = np.minimum(sc_vals, g_val)

@@ -27,7 +27,6 @@ This document tracks prioritized, actionable improvement tasks for **Electricity
 
 | ID | Priority | Category | Strategic Pillar | Task |
 | :--- | :--- | :--- | :--- | :--- |
-| `ARCH-1` | `P1` | `Architecture` | Data Accuracy | Eliminate Silent Raw-Data Imputation, Zero-Filling & Telemetry Overwriting |
 | `COH-1` | `P1` | `Cohesion` | Data Accuracy & Simplicity | Unify Raw-vs-Derived Provenance & Consolidate Duplicated Domain Helpers |
 | `SIM-1` | `P1` | `Simplicity` | Simplicity | Prune Legacy Curation Fallbacks & Eliminate Bare `Any` Types |
 | `SIM-2` | `P1` | `Simplicity` | Data Accuracy & Simplicity | Defer Display Rounding Strictly to Presentation & Remove Premature Truncation |
@@ -61,15 +60,6 @@ This document tracks prioritized, actionable improvement tasks for **Electricity
 ---
 
 ## 🏗️ Architecture
-
-### `ARCH-1` (`P1`) — Eliminate Silent Raw-Data Imputation, Zero-Filling & Telemetry Overwriting
-- **Goal:** Guarantee strict raw-data immutability across ingestion and alignment so missing readings and equipment glitches are never silently fabricated as `0.0` kWh or overwritten.
-- **Target Components:** `src/ingestion/generation.py` (`parse_file` partial-outage masking `gen_values < exp_values` -> `0.0`/`NaN` and column-wise `"max"` deduplication in `load_all`), `src/ingestion/consumption.py` (`clean_numeric_series(..., fill_na=0.0)`), `src/ingestion/aligner.py` (`fillna(0.0)` on pivoted CUPS), `src/curation/curator.py` (`dataframe_to_aligned_dataset` `fillna(0.0)`), `src/ingestion/doctor.py`, and `tests/`.
-- **Acceptance Criteria:**
-  1. Missing or unparseable readings remain `NaN`/blank in canonical `generation.csv` and `consumption.csv` instead of being silently converted to `0.0`.
-  2. Raw inverter telemetry (`Rendimiento FV`, `Consumo`, `Autoconsumo`, `Exportada`) is preserved verbatim; physically impossible hours (`gen < exported`) are flagged non-destructively in `esd doctor` and the HTML report rather than zeroed out.
-  3. Overlapping generation files deduplicate by selecting an authoritative row rather than mixing column-wise `max` values across files.
-  4. Unit tests verify raw source totals equal curated raw totals with zero fabricated zeros.
 
 ### `ARCH-2` (`P2`) — Make Curation Datasets DataFrame-Backed & Vectorize Remaining Export Loops
 - **Goal:** Eliminate unnecessary DataFrame-to-dataclass row-object churn during curation and remove remaining Python row loops in reporting and calculation orchestration.

@@ -51,6 +51,7 @@ class SeriesCheckResult:
     negative_records: int = 0
     null_records: int = 0
     zero_ratio_pct: float = 0.0
+    telemetry_anomalies: int = 0
     gaps: list[GapInterval] = field(default_factory=list)
     status: str = "ok"  # "ok", "warning", "error"
     notes: list[str] = field(default_factory=list)
@@ -203,11 +204,7 @@ class DataDoctor:
                         value_col="generation_kwh",
                         files_count=len(g_files),
                     )
-                    g_df = (
-                        g_raw_df.drop_duplicates(subset=["timestamp"], keep="last")
-                        .sort_values("timestamp")
-                        .reset_index(drop=True)
-                    )
+                    g_df = g_loader.deduplicate_authoritative(g_raw_df)
                 except Exception as err:
                     summary_messages.append(f"Failed parsing generation files: {err}")
 
@@ -373,16 +370,13 @@ class DataDoctor:
                 status = "warning"
 
         # Prolonged inverter telemetry outage check (>=48 consecutive zero-generation hours)
-        if source_type == "generation" and len(df) >= 48:
-            ordered = (
-                df.assign(_val=pd.to_numeric(df[value_col], errors="coerce").fillna(0.0))
-                .groupby("timestamp", as_index=False)["_val"]
-                .max()
-                .sort_values("timestamp")
-            )
-            if len(ordered) >= 48:
-                gen_series = ordered["_val"]
-                is_zero = gen_series <= 0.0
+        # and physically impossible telemetry check (generation < exported energy)
+        telemetry_anomalies = 0
+        if source_type == "generation":
+            dedup_gen = HuaweiGenerationLoader.deduplicate_authoritative(df)
+            if len(dedup_gen) >= 48:
+                gen_series = pd.to_numeric(dedup_gen[value_col], errors="coerce")
+                is_zero = gen_series.isna() | (gen_series <= 0.0)
                 run_ids = (~is_zero).cumsum()
                 zero_runs = is_zero.groupby(run_ids).sum()
                 long_outages = zero_runs[zero_runs >= 48]
@@ -390,6 +384,20 @@ class DataDoctor:
                     outage_hours = int(long_outages.sum())
                     notes.append(
                         f"{len(long_outages)} inverter telemetry outage(s) detected (>=48h zero generation, {outage_hours}h total)."
+                    )
+                    if status != "error":
+                        status = "warning"
+
+            if "exported_energy_kwh" in dedup_gen.columns:
+                g_num = pd.to_numeric(dedup_gen[value_col], errors="coerce")
+                e_num = pd.to_numeric(dedup_gen["exported_energy_kwh"], errors="coerce")
+                telemetry_anomalies = int(
+                    (g_num.notna() & e_num.notna() & ((g_num + 1e-4) < e_num)).sum()
+                )
+                if telemetry_anomalies > 0:
+                    notes.append(
+                        f"{telemetry_anomalies} physically impossible telemetry hour(s) detected "
+                        "(generation < exported energy; raw telemetry preserved)."
                     )
                     if status != "error":
                         status = "warning"
@@ -467,6 +475,7 @@ class DataDoctor:
             negative_records=neg_count,
             null_records=null_count,
             zero_ratio_pct=round(zero_ratio, 1),
+            telemetry_anomalies=telemetry_anomalies,
             gaps=gaps,
             status=status,
             notes=notes,
