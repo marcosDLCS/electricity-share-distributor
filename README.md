@@ -3,7 +3,7 @@
 > Unified Python CLI for residential community energy analytics (*comunidades de propietarios*) and optimal photovoltaic self-consumption distribution coefficients ($\beta_i$) in Spain under **Real Decreto 244/2019** & **Orden TED/1247/2021**.
 
 [![Python](https://img.shields.io/badge/Python-3.14+-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-2026.12.018-blue.svg)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-2026.12.019-blue.svg)](pyproject.toml)
 [![CLI Framework](https://img.shields.io/badge/CLI-Typer-009688?style=flat)](https://typer.tiangolo.com/)
 [![Terminal UI](https://img.shields.io/badge/UI-Rich-E9573F?style=flat)](https://rich.readthedocs.io/)
 [![Optimization](https://img.shields.io/badge/Solver-Water--Filling%20%2B%20HiGHS-00599C?style=flat)](https://scipy.org/)
@@ -62,7 +62,7 @@ esd calculate       # Auto-curate + fetch Open-Meteo weather + export 8 files
 
 - **📥 Multi-Source Ingestion & Fake-Zero Reconciliation:** Validates flat or `<year>/` DATADIS CSVs (`DatadisValidator`), streams Huawei `.xlsx` generation reports, downloads Open-Meteo weather archives, and recovers behind-the-meter primary consumption ($\max(C_{\text{DATADIS}}, C_{\text{inverter}})$) while conserving 25h autumn DST intervals.
 - **🧮 Exact Regulatory Optimization:** Solves RD 244/2019 monthly and fortnight (24 half-month) models plus Orden TED/1247/2021 24h diurnal profiles via vectorized water-filling (cross-verified against SciPy HiGHS), `min_share`/`max_share` bylaws, Hare-Niemeyer 100% rounding, and per-month $1/k_m$ calendar scaling.
-- **📊 80-Column Accessible Rich UI & 8 Deliverables:** Clears `.output/` cleanly on each full run, renders an overview panel, 2-year monthly YoY tables (`*` incomplete, `-` missing), human-readable `Facility` matrix with CUPS reference caption, full `--plain` / `NO_COLOR` / `TERM=dumb` ASCII support, and exports **7 CSVs + a WCAG 2.1 AA assembly-ready 6-chapter HTML report**.
+- **📊 80-Column Accessible Rich UI & 8 Deliverables:** Clears `.output/` cleanly on each full run, renders an overview panel, 2-year monthly YoY tables (`*` incomplete, `-` missing), human-readable `Facility` matrix with CUPS reference caption, full `--plain` / `NO_COLOR` / `TERM=dumb` ASCII support, and exports **7 CSVs + a WCAG 2.1 AA assembly-ready 7-chapter HTML report**.
 
 See [GUIDE_EN.md](docs/GUIDE_EN.md) or [GUIDE_ES.md](docs/GUIDE_ES.md) for mathematical derivations, the 3-stage Medallion `.curated/` schema, anomaly troubleshooting, and the DSO filing checklist.
 
@@ -81,7 +81,7 @@ Bare `esd` displays the Rich workflow overview, `-V`/`--version` shows active Ca
 | `esd clean` | `-f/--force`, `-l/--lang` | Remove generated artifacts from `.output/`, `.curated/`, and `.input/weather/` |
 
 ### Output Deliverables (`.output/`)
-- `*_esd_interactive_report.html` — Assembly-ready WCAG 2.1 AA 6-chapter EN/ES narrative with 3-Point Executive Takeaway Banner, Meter Health Trust Strip, synced crosshairs, collapsible chart data tables, keyboard nav, A4 print layout & Light/Dark/High-Contrast themes.
+- `*_esd_interactive_report.html` — Assembly-ready WCAG 2.1 AA 7-chapter EN/ES narrative featuring a dedicated emissions & environmental benchmarks section, synced crosshairs, collapsible chart data tables, keyboard nav, A4 print layout & Light/Dark/High-Contrast themes.
 - `*_esd_monthly_shares.csv` & `*_esd_monthly_shares_lite.csv` — RD 244/2019 monthly balances and compact $\beta_i$ % matrix (`01`..`12`).
 - `*_esd_fortnight_shares.csv`, `*_esd_fortnight_shares_lite.csv`, `*_esd_monthly_generation.csv` & `*_esd_fortnight_generation.csv` — Half-month (`01-1`..`12-2`) allocations and PV generation completeness summaries.
 - `*_esd_hourly_shares.csv` — Orden TED/1247/2021 hourly shares (1% night floor) and Solar Efficiency Index (`0`–`100`).

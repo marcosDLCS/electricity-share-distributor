@@ -85,10 +85,9 @@ STORY_CSS_STYLES: Final[str] = """
         [data-theme="high-contrast"] .glossary-card,
         [data-theme="high-contrast"] .spot-card,
         [data-theme="high-contrast"] .insight-card,
+        [data-theme="high-contrast"] .impact-card,
         [data-theme="high-contrast"] .fz-step-card,
         [data-theme="high-contrast"] .sky-breakdown-card,
-        [data-theme="high-contrast"] .exec-card,
-        [data-theme="high-contrast"] .trust-strip,
         [data-theme="high-contrast"] .chart-data-details {
             border-width: 2px;
         }
@@ -580,52 +579,69 @@ STORY_CSS_STYLES: Final[str] = """
         .chart-col:focus .crosshair-line,
         .chart-col.is-synced-hover .crosshair-line { opacity: 0.85; }
 
-        /* Executive Takeaway Banner & Data Provenance Trust Strip */
-        .exec-banner { margin-bottom: 1.25rem; }
-        .exec-takeaway-grid {
+        /* Chapter 5 Environmental & Real-World Impact Cards */
+        .impact-cards-grid {
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 0.9rem;
+            grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+            gap: 1rem;
+            margin-top: 1.1rem;
         }
-        @media (max-width: 820px) { .exec-takeaway-grid { grid-template-columns: 1fr; } }
-        .exec-card {
+        .impact-card {
             background: var(--bg-surface);
             border: 1px solid var(--border-subtle);
-            border-left: 4px solid var(--accent-sc);
+            border-top: 4px solid var(--accent-sc);
             border-radius: var(--radius-md);
-            padding: 0.9rem 1.05rem;
+            padding: 1.15rem 1.2rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.45rem;
             box-shadow: var(--shadow-card);
         }
-        .exec-card.exec-demand { border-left-color: var(--accent-demand); }
-        .exec-card.exec-solar { border-left-color: var(--accent-solar); }
-        .exec-card-label {
-            font-size: 0.74rem;
+        .impact-card.impact-solar { border-top-color: var(--accent-solar); }
+        .impact-card.impact-demand { border-top-color: var(--accent-demand); }
+        .impact-card-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            font-size: 0.8rem;
             font-weight: 800;
             text-transform: uppercase;
-            letter-spacing: 0.04em;
+            letter-spacing: 0.03em;
             color: var(--text-dim);
-            margin-bottom: 0.3rem;
         }
-        .exec-card-body { font-size: 0.9rem; color: var(--text-main); line-height: 1.45; }
-        .exec-uplift { font-weight: 800; color: var(--accent-sc); }
-
-        .trust-strip {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 0.65rem 1.15rem;
+        .impact-year-pill {
+            font-size: 0.74rem;
+            font-weight: 700;
+            padding: 0.14rem 0.5rem;
+            border-radius: 999px;
+            background: var(--bg-subtle);
+            color: var(--text-muted);
+            border: 1px solid var(--border-subtle);
+        }
+        .impact-card-val {
+            font-size: 1.55rem;
+            font-weight: 800;
+            color: var(--accent-sc);
+            line-height: 1.2;
+        }
+        .impact-card.impact-solar .impact-card-val { color: var(--accent-solar); }
+        .impact-card.impact-demand .impact-card-val { color: var(--accent-demand); }
+        .impact-card-desc {
+            font-size: 0.87rem;
+            color: var(--text-muted);
+            flex: 1;
+        }
+        .impact-card-method {
+            margin-top: 0.35rem;
+            padding: 0.55rem 0.7rem;
+            border-radius: var(--radius-sm);
             background: var(--bg-subtle);
             border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-md);
-            padding: 0.65rem 1rem;
-            margin-bottom: 1.75rem;
-            font-size: 0.82rem;
-            color: var(--text-muted);
+            font-size: 0.77rem;
+            color: var(--text-dim);
+            line-height: 1.4;
         }
-        .trust-chip { display: inline-flex; align-items: center; gap: 0.35rem; }
-        .trust-chip strong { color: var(--text-main); font-weight: 700; }
-        .trust-chip-ok { color: var(--accent-sc); font-weight: 700; }
-        .trust-chip-warn { color: var(--accent-danger); font-weight: 700; }
 
         /* Accessible Collapsible Data Tables & Pattern Legend Swatches */
         .legend-svg-swatch { vertical-align: middle; flex-shrink: 0; }
@@ -843,7 +859,7 @@ STORY_CSS_STYLES: Final[str] = """
             .story-nav, #reading-progress, .skip-link, .controls-group, #tooltip,
             .chart-controls-row, .subcontrols-bar, .cups-jump-btn .jump-arrow { display: none !important; }
             .container { max-width: 100%; padding: 0; }
-            .exec-banner, .exec-card, .trust-strip, .story-section, .story-hero,
+            .story-section, .story-hero, .impact-card,
             .chart-card-box, .spotlight-grid, .hourly-kpi-grid, .glossary-card,
             .fake-zero-box, .chart-data-details {
                 box-shadow: none !important;

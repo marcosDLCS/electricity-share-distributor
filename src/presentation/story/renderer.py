@@ -10,10 +10,9 @@ from src.config import get_language, get_precision
 from src.presentation.console import format_kwh
 from src.presentation.story.charts import (
     render_active_cups_table,
-    render_executive_takeaway_banner,
+    render_impact_comparison_cards,
     render_monthly_balance_data_table,
     render_monthly_balance_svg,
-    render_provenance_trust_strip,
     render_seasonal_spotlight,
 )
 from src.presentation.story.i18n import build_story_i18n
@@ -104,8 +103,7 @@ def generate_story_html_report(
     seasonal_spotlight_html = render_seasonal_spotlight(ctx, ui)
     svg_monthly_chart = render_monthly_balance_svg(opt_result, is_es)
     monthly_balance_table_html = render_monthly_balance_data_table(opt_result, ui, is_es)
-    executive_takeaways_html = render_executive_takeaway_banner(ctx, h_prev, ui)
-    trust_strip_html = render_provenance_trust_strip(ctx, ingestion_summary, ui)
+    impact_cards_html = render_impact_comparison_cards(ctx, opt_result, ui)
 
     fake_zero_step1_html = ui["fake_zero_step1_tpl"].format(primary=primary_display)
     recovered_banner = ""
@@ -183,6 +181,7 @@ def generate_story_html_report(
                 <a class="nav-pill" href="#ch-consumption" data-i18n="nav_ch2">{ui["nav_ch2"]}</a>
                 <a class="nav-pill" href="#ch-weather" data-i18n="nav_ch3">{ui["nav_ch3"]}</a>
                 <a class="nav-pill" href="#ch-generation" data-i18n="nav_ch4">{ui["nav_ch4"]}</a>
+                <a class="nav-pill" href="#ch-impact" data-i18n="nav_ch_impact">{ui["nav_ch_impact"]}</a>
                 <a class="nav-pill" href="#ch-sharing" data-i18n="nav_ch5">{ui["nav_ch5"]}</a>
                 <a class="nav-pill" href="#ch-glossary" data-i18n="nav_ch6">{ui["nav_ch6"]}</a>
             </div>
@@ -213,9 +212,6 @@ def generate_story_html_report(
             <h1 data-i18n="title">{ui["title"]}</h1>
             <p class="hero-sub" data-i18n="subtitle">{ui["subtitle"]}</p>
         </header>
-
-        {executive_takeaways_html}
-        {trust_strip_html}
 
         <!-- Chapter 1: Active Supplies -->
         <section id="ch-supplies" class="story-section" aria-labelledby="ch1-heading">
@@ -374,7 +370,6 @@ def generate_story_html_report(
                 </div>
                 <div id="gen-chart-legend" class="chart-legend"></div>
                 <div id="gen-chart-stats" class="chart-stats-strip"></div>
-                <div id="gen-impact-strip" class="impact-strip"></div>
                 <details class="chart-data-details" id="gen-data-details">
                     <summary data-i18n="tbl_toggle_data">{ui["tbl_toggle_data"]}</summary>
                     <div id="gen-data-table-wrap" class="table-wrap"></div>
@@ -382,7 +377,19 @@ def generate_story_html_report(
             </div>
         </section>
 
-        <!-- Chapter 5: Sharing the Sun -->
+        <!-- Chapter 5: Real-World & Emissions Impact -->
+        <section id="ch-impact" class="story-section" aria-labelledby="ch-impact-heading">
+            <div class="chapter-head">
+                <span class="chapter-badge" data-i18n="ch_imp_badge">{ui["ch_imp_badge"]}</span>
+                <h2 id="ch-impact-heading" class="chapter-title" data-i18n="ch_imp_title">{ui["ch_imp_title"]}</h2>
+                <p class="chapter-intro" data-i18n="ch_imp_intro">{ui["ch_imp_intro"]}</p>
+            </div>
+            <div id="impact-cards-grid" class="impact-cards-grid">
+                {impact_cards_html}
+            </div>
+        </section>
+
+        <!-- Chapter 6: Sharing the Sun -->
         <section id="ch-sharing" class="story-section" aria-labelledby="ch5-share-heading">
             <div class="chapter-head">
                 <span class="chapter-badge" data-i18n="ch5_badge">{ui["ch5_badge"]}</span>
@@ -474,7 +481,7 @@ def generate_story_html_report(
             </div>
         </section>
 
-        <!-- Chapter 6: Glossary -->
+        <!-- Chapter 7: Glossary -->
         <section id="ch-glossary" class="story-section" aria-labelledby="ch6-heading">
             <div class="chapter-head">
                 <span class="chapter-badge" data-i18n="ch6_badge">{ui["ch6_badge"]}</span>

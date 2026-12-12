@@ -79,16 +79,17 @@ Here is how to read all **5 sections** printed in the 80-column terminal:
 
 ---
 
-## Step 4 — Explore the 6 Chapters of the HTML Report (`3 min`)
+## Step 4 — Explore the 7 Chapters of the HTML Report (`3 min`)
 
-Open `.output/*_esd_interactive_report.html` in any browser and review its 6 chapters:
+Open `.output/*_esd_interactive_report.html` in any browser and review its 7 chapters:
 
-1. **Chapter 1 — Executive Summary & Seasonal Movers:** Highlights the winter-vs-summer leader swap (`Aerotermia` peaking in Jan vs. `Piscina` surging in Jul) and provides the 4-column active CUPS directory.
-2. **Chapter 2 — Community Consumption & Facility Breakdown:** Visualizes each facility's share of total demand and separates steady `Garaje` baseload from seasonal thermal/pool loads.
-3. **Chapter 3 — Solar PV Generation, Weather & SEI:** Combines monthly/daily solar yield, clear-vs-cloudy WMO day types (`Open-Meteo`), and the Solar Efficiency Index — look at **July 10–12**, where zero PV yield coincides with clear `cloud_cover: 6%` weather, making the inverter dropout immediately obvious.
-4. **Chapter 4 — 24-Hour Diurnal Load & PV Alignment:** Displays hourly profiles from dawn to dusk under **Orden TED/1247/2021**, showing why `Alumbrado` (night-peaking) needs minimal midday PV while daytime `Aerotermia` and `Piscina` align with solar peak hours.
-5. **Chapter 5 — Optimal $\beta_i$ Allocation & Self-Consumption Gain:** Walks through the 4-way progression from physical primary baseline (`2,985.59 kWh`) to monthly (`6,518.48 kWh`), fortnight (`6,518.40 kWh`), and dynamic hourly (`6,789.27 kWh`) collective self-consumption.
-6. **Chapter 6 — Methodology & 12-Term Neighbor Glossary:** Plain-language definitions of CUPS, $\beta_i$, Hare-Niemeyer rounding, RD 244/2019, and Orden TED/1247/2021 ready for HOA General Assemblies (*Juntas de Propietarios*).
+1. **Chapter 1 — Active Supplies & Consumption Overview:** Interactive 4-column CUPS directory highlighting facilities wired behind the solar meter.
+2. **Chapter 2 — Community Consumption & Fake-Zero Reconciliation:** Visualizes each facility's monthly demand alongside the behind-the-meter Y-split diagram.
+3. **Chapter 3 — Local Weather & Sky Breakdown:** Daylight WMO day types (`Open-Meteo`), temperature envelopes, and weather–energy cross-insights.
+4. **Chapter 4 — Solar PV Generation & Outage Visibility:** Monthly solar yield (`[Inc]` aware) — look at **July 2026**, where clear sunny skies expose the planted 3-day inverter dropout.
+5. **Chapter 5 — Real-World & Emissions Impact:** Six transparent cards translating solar generation into Equivalent Homes, CO₂ Avoided, Mature Trees, EV Mobility, Petrol Saved, and Short-Haul Flights, each showing its formula and public data source.
+6. **Chapter 6 — Optimal $\beta_i$ Sharing & Winter/Summer Spotlight:** Seasonal winner swap (`Aerotermia` peaking in Jan vs. `Piscina` surging in Jul) plus the 4-way progression (`2,985.59 kWh` -> `6,789.27 kWh`).
+7. **Chapter 7 — Plain-Language Glossary (12 Terms):** Accessible definitions of CUPS, $\beta_i$, RD 244/2019, and Orden TED/1247/2021 ready for HOA General Assemblies (*Juntas de Propietarios*).
 
 ---
 

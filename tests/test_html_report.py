@@ -139,16 +139,21 @@ def test_generate_interactive_html_report_structure() -> None:
     assert "badges-wrap" not in html_en
     assert 'id="badge-rd"' not in html_en
 
-    # Sticky 6-chapter stepper, reading progress bar, and accessibility controls (Chapter 6 tables removed)
+    # Sticky 7-chapter stepper, reading progress bar, and accessibility controls (tables omitted from glossary)
     assert "reading-progress" in html_en
     assert "skip-link" in html_en
     assert "story-nav" in html_en
+    assert 'id="executive-takeaways"' not in html_en
+    assert 'id="data-provenance-strip"' not in html_en
     assert 'id="ch-supplies"' in html_en
     assert 'id="ch-consumption"' in html_en
     assert 'id="ch-weather"' in html_en
     assert 'id="ch-generation"' in html_en
+    assert 'id="ch-impact"' in html_en
     assert 'id="ch-sharing"' in html_en
     assert 'id="ch-glossary"' in html_en
+    assert html_en.index('id="ch-generation"') < html_en.index('id="ch-impact"')
+    assert html_en.index('id="ch-impact"') < html_en.index('id="ch-sharing"')
     assert 'id="ch-tables"' not in html_en
     assert "matrixTable" not in html_en
     assert "fortnightTable" not in html_en
@@ -195,9 +200,20 @@ def test_generate_interactive_html_report_structure() -> None:
     assert "generation-chart-svg" in html_en
     assert "gen-subcontrols" in html_en
     assert "gen-dynamic-insight" in html_en
-    assert "gen-impact-strip" in html_en
+    assert "gen-impact-strip" not in html_en
 
-    # Chapter 5: Didactic sharing story, spotlight, monthly chart with legend, and 4-way progression
+    # Chapter 5: Dedicated real-world & emissions comparisons (6 transparent benchmark cards)
+    assert 'id="impact-cards-grid"' in html_en
+    assert html_en.count('<article class="impact-card') == 6
+    assert html_en.split("<script>", 1)[0].count('class="impact-card-method"') == 6
+    assert "Equivalent Homes" in html_en
+    assert "CO₂ Emissions Avoided" in html_en
+    assert "Mature Trees Equivalent" in html_en
+    assert "EV Driving Equivalent" in html_en
+    assert "Petrol Saved" in html_en
+    assert "Short-Haul Flights Offset" in html_en
+
+    # Chapter 6: Didactic sharing story, spotlight, monthly chart with legend, and 4-way progression
     assert "chart-monthly-svg" in html_en
     assert "monthly-balance-legend" in html_en
     assert "Solar Generation (amber)" in html_en
@@ -217,12 +233,12 @@ def test_generate_interactive_html_report_structure() -> None:
     assert "Dynamic Hourly Share (Orden TED/1247/2021)" in html_en
     assert "prev-uplift-impact" in html_en
 
-    # Chapter 6: Plain-language Glossary (renumbered from Chapter 7; 12 cards + localized links)
+    # Chapter 7: Plain-language Glossary (renumbered after Impact chapter; 12 cards + localized links)
     assert "glossary-grid" in html_en
     assert html_en.count('class="glossary-card"') == 12
-    assert "6. Glossary" in html_en
-    assert "Chapter 6" in html_en
-    assert "Chapter 7" not in html_en
+    assert "7. Glossary" in html_en
+    assert "Chapter 7" in html_en
+    assert "Chapter 8" not in html_en
     assert "Hare-Niemeyer" not in html_en
     assert "Day Types" in html_en
     assert "en.wikipedia.org/wiki/Kilowatt-hour" in html_en
@@ -282,9 +298,9 @@ def test_generate_interactive_html_report_structure() -> None:
     assert "Sin reparto colectivo (1 solo CUPS)" in html_es
     assert "Reparto mensual fijo (RD 244/2019)" in html_es
     assert "Reparto horario dinámico (Orden TED/1247/2021)" in html_es
-    assert "6. Glosario" in html_es
-    assert "Capítulo 6" in html_es
-    assert "Capítulo 7" not in html_es
+    assert "7. Glosario" in html_es
+    assert "Capítulo 7" in html_es
+    assert "Capítulo 8" not in html_es
     assert 'id="ch-tables"' not in html_es
     assert "Hare-Niemeyer" not in html_es
 
@@ -1354,8 +1370,8 @@ def _wcag_contrast_ratio(hex_fg: str, hex_bg: str) -> float:
     return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
 
 
-def test_html_report_executive_takeaways_trust_strip_and_wcag_a11y() -> None:
-    """Verify DES-1 assembly narrative, WCAG 2.1 AA contrast, data tables, crosshairs, print & keyboard a11y."""
+def test_html_report_impact_chapter_no_hero_pills_and_wcag_a11y() -> None:
+    """Verify hero pills removed, Chapter 5 impact comparisons, WCAG 2.1 AA contrast & a11y."""
     import re
 
     from src.presentation.story.styles import STORY_CSS_STYLES
@@ -1363,17 +1379,30 @@ def test_html_report_executive_takeaways_trust_strip_and_wcag_a11y() -> None:
     opt_result, summary = _create_mock_optimization_result()
     opt_result.primary_cups = "ES0021000000000001AA"
 
-    for lang_code, expected_banner_lbl, expected_tbl_lbl in (
-        ("en", "Solar Sharing Uplift", "View accessible data table"),
-        ("es", "Ganancia por Reparto Solar", "Ver tabla de datos accesible"),
+    for lang_code, expected_imp_title, expected_trees_lbl, expected_tbl_lbl in (
+        (
+            "en",
+            "What Our Solar Energy Means in Real-World Impact",
+            "Mature Trees Equivalent",
+            "View accessible data table",
+        ),
+        (
+            "es",
+            "Qué Significa Nuestra Energía Solar en la Vida Real",
+            "Árboles maduros equivalentes",
+            "Ver tabla de datos accesible",
+        ),
     ):
         html_doc = generate_interactive_html_report(opt_result, summary, lang=lang_code)
-        assert 'id="executive-takeaways"' in html_doc
-        assert html_doc.count("<article class='exec-card") == 3
-        assert expected_banner_lbl in html_doc
-        assert 'id="data-provenance-strip"' in html_doc
-        assert html_doc.index("</header>") < html_doc.index('id="executive-takeaways"')
-        assert html_doc.index('id="data-provenance-strip"') < html_doc.index('id="ch-supplies"')
+        assert 'id="executive-takeaways"' not in html_doc
+        assert 'id="data-provenance-strip"' not in html_doc
+        assert 'id="ch-impact"' in html_doc
+        assert html_doc.index('id="ch-generation"') < html_doc.index('id="ch-impact"')
+        assert html_doc.index('id="ch-impact"') < html_doc.index('id="ch-sharing"')
+        assert expected_imp_title in html_doc
+        assert expected_trees_lbl in html_doc
+        assert html_doc.count('<article class="impact-card') == 6
+        assert html_doc.split("<script>", 1)[0].count('class="impact-card-method"') == 6
 
         for details_id in (
             "cons-data-details",

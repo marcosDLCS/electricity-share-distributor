@@ -11,9 +11,6 @@ from src.presentation.story_data import parse_month_int
 from src.presentation.views.common import MONTH_ABBR_EN, MONTH_ABBR_ES
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
-    from src.ingestion.schema import IngestionSummary
     from src.optimization.models import OptimizationResult
     from src.presentation.story.i18n import StoryI18nMap
     from src.presentation.story_data import SeasonalSpotlightSide, StoryReportContext
@@ -349,124 +346,101 @@ def render_monthly_balance_data_table(
     )
 
 
-def render_executive_takeaway_banner(
+def render_impact_comparison_cards(
     ctx: StoryReportContext,
-    h_prev: Mapping[str, object],
+    opt_result: OptimizationResult,
     ui: StoryI18nMap,
 ) -> str:
-    """Render top-of-page 3-point Executive Takeaway Banner for HOA assembly review."""
-    sc_kwh = format_kwh(float(h_prev.get("hourly_sc_kwh", 0.0)))
-    sc_rate = f"{float(h_prev.get('hourly_sc_rate', 0.0)):.1f}"
-    base_kwh = format_kwh(float(h_prev.get("single_sc_kwh", 0.0)))
-    gain_kwh = format_kwh(float(h_prev.get("gain_total_kwh", 0.0)))
-    gain_pct = f"{float(h_prev.get('gain_total_pct', 0.0)):.1f}"
-    card1_html = str(ui["exec_card1_tpl"]).format(
-        sc_kwh=sc_kwh,
-        sc_rate=sc_rate,
-        base_kwh=base_kwh,
-        gain_kwh=gain_kwh,
-        gain_pct=gain_pct,
-    )
-
-    lead = ctx.active_cups[0] if ctx.active_cups else None
-    lead_use = escape(lead.use or lead.cups) if lead else "—"
-    lead_pct = f"{lead.consumption_share_pct:.1f}" if lead else "0.0"
-    sp = ctx.seasonal_spotlight
-    if sp.winter is not None and sp.summer is not None and sp.top_mover_cups:
-        card2_html = str(ui["exec_card2_spot_tpl"]).format(
-            lead_use=lead_use,
-            lead_pct=lead_pct,
-            mover_use=escape(sp.top_mover_use or sp.top_mover_cups),
-            w=f"{sp.top_mover_winter_pct:.1f}",
-            s=f"{sp.top_mover_summer_pct:.1f}",
+    """Render 6 transparent real-world & emissions comparison cards for Chapter 5."""
+    gen_hist = ctx.generation_history
+    if gen_hist.years:
+        focus_yr = gen_hist.years[-1]
+        yr_label = str(focus_yr)
+        yr_series = gen_hist.by_year.get(focus_yr)
+        total_kwh = (
+            sum(v for v in yr_series.values if v is not None)
+            if yr_series is not None
+            else opt_result.total_summary.total_generation_kwh
         )
     else:
-        card2_html = str(ui["exec_card2_top_tpl"]).format(
-            lead_use=lead_use,
-            lead_pct=lead_pct,
-            top_kwh=format_kwh(lead.annual_consumption_kwh) if lead else "0.00 kWh",
+        yr_label = ctx.consumption_history.reference_period_label or "Total"
+        total_kwh = opt_result.total_summary.total_generation_kwh
+
+    if total_kwh <= 0:
+        return ""
+
+    kwh_str = format_kwh(total_kwh)
+    homes_yr = total_kwh / 3300.0
+    homes_val = (
+        f"{homes_yr:,.1f} {ui['gen_imp_homes_unit']}"
+        if homes_yr >= 0.3
+        else f"{homes_yr * 12.0:,.1f} {ui['gen_imp_home_months_unit']}"
+    )
+    co2_kg = total_kwh * 0.20
+    co2_kg_str = f"{co2_kg:,.0f}"
+    co2_val = f"{co2_kg / 1000.0:,.2f} t CO₂" if co2_kg >= 1000.0 else f"{co2_kg:,.0f} kg CO₂"
+    trees_val = f"{round(co2_kg / 21.0):,} {ui['imp_trees_unit']}"
+    ev_km = round(total_kwh * 6.0)
+    ev_trips = f"{ev_km / 620.0:,.1f}"
+    ev_val = f"{ev_km:,} km"
+    petrol_val = f"{round(co2_kg / 2.31):,} {ui['imp_petrol_unit']}"
+    flights_val = f"{co2_kg / 115.0:,.1f} {ui['imp_flights_unit']}"
+
+    cards_spec = [
+        (
+            "",
+            f"🏠 {ui['imp_homes_lbl']}",
+            homes_val,
+            str(ui["imp_homes_desc"]),
+            str(ui["imp_homes_src"]).format(kwh=kwh_str),
+        ),
+        (
+            "",
+            f"🌱 {ui['imp_co2_lbl']}",
+            co2_val,
+            str(ui["imp_co2_desc"]),
+            str(ui["imp_co2_src"]).format(kwh=kwh_str),
+        ),
+        (
+            "",
+            f"🌳 {ui['imp_trees_lbl']}",
+            trees_val,
+            str(ui["imp_trees_desc"]),
+            str(ui["imp_trees_src"]).format(co2=co2_kg_str),
+        ),
+        (
+            "impact-demand",
+            f"🚗 {ui['imp_ev_lbl']}",
+            ev_val,
+            str(ui["imp_ev_desc"]).format(trips=ev_trips),
+            str(ui["imp_ev_src"]).format(kwh=kwh_str),
+        ),
+        (
+            "impact-solar",
+            f"⛽ {ui['imp_petrol_lbl']}",
+            petrol_val,
+            str(ui["imp_petrol_desc"]),
+            str(ui["imp_petrol_src"]).format(co2=co2_kg_str),
+        ),
+        (
+            "impact-solar",
+            f"✈️ {ui['imp_flights_lbl']}",
+            flights_val,
+            str(ui["imp_flights_desc"]),
+            str(ui["imp_flights_src"]).format(co2=co2_kg_str),
+        ),
+    ]
+
+    html_cards: list[str] = []
+    for variant, title_txt, val_txt, desc_txt, method_txt in cards_spec:
+        cls = f"impact-card {variant}".strip()
+        html_cards.append(
+            f'<article class="{cls}">'
+            f'<div class="impact-card-head"><span>{escape(title_txt)}</span>'
+            f'<span class="impact-year-pill">{escape(yr_label)}</span></div>'
+            f'<div class="impact-card-val">{escape(val_txt)}</div>'
+            f'<p class="impact-card-desc">{escape(desc_txt)}</p>'
+            f'<div class="impact-card-method">{escape(method_txt)}</div>'
+            "</article>"
         )
-
-    cups_count = len(ctx.active_cups)
-    rec_kwh = ctx.consumption_history.recovered_kwh
-    if rec_kwh > 0:
-        card3_html = str(ui["exec_card3_rec_tpl"]).format(
-            cups_count=cups_count,
-            rec_kwh=format_kwh(rec_kwh),
-        )
-    else:
-        card3_html = str(ui["exec_card3_tpl"]).format(cups_count=cups_count)
-
-    return (
-        f'<section id="executive-takeaways" class="exec-banner" aria-label="{escape(str(ui["exec_banner_aria"]))}" data-i18n-aria="exec_banner_aria">'
-        '<div class="exec-takeaway-grid">'
-        "<article class='exec-card'>"
-        f"<div class='exec-card-label' data-i18n='exec_card1_label'>{ui['exec_card1_label']}</div>"
-        f"<p class='exec-card-body' id='exec-card1-body'>{card1_html}</p>"
-        "</article>"
-        "<article class='exec-card exec-demand'>"
-        f"<div class='exec-card-label' data-i18n='exec_card2_label'>{ui['exec_card2_label']}</div>"
-        f"<p class='exec-card-body' id='exec-card2-body'>{card2_html}</p>"
-        "</article>"
-        "<article class='exec-card exec-solar'>"
-        f"<div class='exec-card-label' data-i18n='exec_card3_label'>{ui['exec_card3_label']}</div>"
-        f"<p class='exec-card-body' id='exec-card3-body'>{card3_html}</p>"
-        "</article>"
-        "</div>"
-        "</section>"
-    )
-
-
-def render_provenance_trust_strip(
-    ctx: StoryReportContext,
-    ingestion_summary: IngestionSummary,
-    ui: StoryI18nMap,
-) -> str:
-    """Render compact Data Provenance & Meter Health Trust Strip before Chapter 1."""
-    inc_cons = sum(
-        1
-        for yr in ctx.consumption_history.community.values()
-        for st in yr.statuses
-        if st == "incomplete"
-    )
-    inc_gen = sum(
-        1
-        for yr in ctx.generation_history.by_year.values()
-        for st in yr.statuses
-        if st == "incomplete"
-    )
-    inc_total = max(inc_cons, inc_gen)
-    comp_html = (
-        escape(str(ui["trust_inc_tpl"]).format(inc=inc_total))
-        if inc_total > 0
-        else str(ui["trust_all_complete"])
-    )
-
-    anom_hours = ctx.generation_history.telemetry_anomaly_hours
-    if anom_hours > 0:
-        integrity_cls = "trust-chip-warn"
-        integrity_html = escape(str(ui["trust_flagged_tpl"]).format(count=anom_hours))
-    else:
-        integrity_cls = "trust-chip-ok"
-        integrity_html = str(ui["trust_clean_status"])
-
-    has_weather = bool(ctx.weather_history and ctx.weather_history.has_data)
-    weather_txt = ui["trust_weather_ok"] if has_weather else ui["trust_weather_none"]
-
-    start_d = escape((ingestion_summary.start_time or "")[:10])
-    end_d = escape((ingestion_summary.end_time or "")[:10])
-    hours_n = f"{ingestion_summary.total_hours:,} h"
-
-    return (
-        f'<div id="data-provenance-strip" class="trust-strip" role="region" '
-        f'aria-label="{escape(str(ui["trust_strip_aria"]))}" data-i18n-aria="trust_strip_aria">'
-        f"<span class='trust-chip'><strong data-i18n='trust_period_lbl'>{ui['trust_period_lbl']}:</strong> "
-        f"<span>{start_d} ➔ {end_d} ({hours_n})</span></span>"
-        f"<span class='trust-chip'><strong data-i18n='trust_completeness_lbl'>{ui['trust_completeness_lbl']}:</strong> "
-        f"<span id='trust-completeness-val' data-inc-count='{inc_total}'>{comp_html}</span></span>"
-        f"<span class='trust-chip'><strong data-i18n='trust_weather_lbl'>{ui['trust_weather_lbl']}:</strong> "
-        f"<span id='trust-weather-val' data-has-weather='{'true' if has_weather else 'false'}'>{weather_txt}</span></span>"
-        f"<span class='trust-chip'><strong data-i18n='trust_integrity_lbl'>{ui['trust_integrity_lbl']}:</strong> "
-        f"<span id='trust-integrity-val' class='{integrity_cls}' data-anom-hours='{anom_hours}'>{integrity_html}</span></span>"
-        "</div>"
-    )
+    return "\n                ".join(html_cards)

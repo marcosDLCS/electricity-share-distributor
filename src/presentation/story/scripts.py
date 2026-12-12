@@ -464,39 +464,48 @@ STORY_SCRIPT_BODY: Final[str] = """
         }
 
         function renderGenImpactStrip(seriesList) {
-            const box = document.getElementById('gen-impact-strip');
-            if (!box) return;
+            const grid = document.getElementById('impact-cards-grid');
+            if (!grid) return;
             const t = I18N[currentLang] || I18N.en;
             const primary = seriesList.filter(s => !s.isReference);
             const focus = primary[primary.length - 1];
-            if (!focus) { box.innerHTML = ''; return; }
+            if (!focus) { return; }
             const totalSum = (focus.values || []).reduce((acc, v) => acc + (v !== null && v !== undefined ? Number(v) : 0), 0);
-            if (totalSum <= 0) { box.innerHTML = ''; return; }
+            if (totalSum <= 0) { grid.innerHTML = ''; return; }
 
+            const kwhStr = fmtKwh(totalSum);
+            const yrLbl = focus.label;
             const homesYr = totalSum / 3300.0;
-            const homesStr = homesYr >= 0.3
+            const homesVal = homesYr >= 0.3
                 ? `${fmtNum(homesYr, 1)} ${t.gen_imp_homes_unit}`
                 : `${fmtNum(homesYr * 12.0, 1)} ${t.gen_imp_home_months_unit}`;
-            const co2Str = fmtCo2(totalSum * 0.20);
-            const evKmStr = `${Math.round(totalSum * 6).toLocaleString(currentLang === 'es' ? 'es-ES' : 'en-US')} km`;
+            const co2Kg = totalSum * 0.20;
+            const co2KgStr = Math.round(co2Kg).toLocaleString(currentLang === 'es' ? 'es-ES' : 'en-US');
+            const co2Val = fmtCo2(co2Kg);
+            const treesVal = `${Math.round(co2Kg / 21.0).toLocaleString(currentLang === 'es' ? 'es-ES' : 'en-US')} ${t.imp_trees_unit}`;
+            const evKm = Math.round(totalSum * 6.0);
+            const evTrips = fmtNum(evKm / 620.0, 1);
+            const evVal = `${evKm.toLocaleString(currentLang === 'es' ? 'es-ES' : 'en-US')} km`;
+            const petrolVal = `${Math.round(co2Kg / 2.31).toLocaleString(currentLang === 'es' ? 'es-ES' : 'en-US')} ${t.imp_petrol_unit}`;
+            const flightsVal = `${fmtNum(co2Kg / 115.0, 1)} ${t.imp_flights_unit}`;
 
-            box.innerHTML = `
-                <div class="impact-grid">
-                    <div class="impact-chip">
-                        <div class="stat-chip-label">🏠 ${escapeHtml(t.gen_imp_homes_lbl)} (${escapeHtml(focus.label)})</div>
-                        <div class="impact-val">${escapeHtml(homesStr)}</div>
-                    </div>
-                    <div class="impact-chip">
-                        <div class="stat-chip-label">🌱 ${escapeHtml(t.gen_imp_co2_lbl)} (${escapeHtml(focus.label)})</div>
-                        <div class="impact-val">${escapeHtml(co2Str)}</div>
-                    </div>
-                    <div class="impact-chip">
-                        <div class="stat-chip-label">🚗 ${escapeHtml(t.gen_imp_ev_lbl)} (${escapeHtml(focus.label)})</div>
-                        <div class="impact-val">${escapeHtml(evKmStr)}</div>
-                    </div>
-                </div>
-                <p class="impact-note">${escapeHtml(t.gen_imp_note)}</p>
-            `;
+            const cards = [
+                { cls: 'impact-card', icon: '🏠', lbl: t.imp_homes_lbl, val: homesVal, desc: t.imp_homes_desc, method: (t.imp_homes_src || '').replace('{kwh}', kwhStr) },
+                { cls: 'impact-card', icon: '🌱', lbl: t.imp_co2_lbl, val: co2Val, desc: t.imp_co2_desc, method: (t.imp_co2_src || '').replace('{kwh}', kwhStr) },
+                { cls: 'impact-card', icon: '🌳', lbl: t.imp_trees_lbl, val: treesVal, desc: t.imp_trees_desc, method: (t.imp_trees_src || '').replace('{co2}', co2KgStr) },
+                { cls: 'impact-card impact-demand', icon: '🚗', lbl: t.imp_ev_lbl, val: evVal, desc: (t.imp_ev_desc || '').replace('{trips}', evTrips), method: (t.imp_ev_src || '').replace('{kwh}', kwhStr) },
+                { cls: 'impact-card impact-solar', icon: '⛽', lbl: t.imp_petrol_lbl, val: petrolVal, desc: t.imp_petrol_desc, method: (t.imp_petrol_src || '').replace('{co2}', co2KgStr) },
+                { cls: 'impact-card impact-solar', icon: '✈️', lbl: t.imp_flights_lbl, val: flightsVal, desc: t.imp_flights_desc, method: (t.imp_flights_src || '').replace('{co2}', co2KgStr) }
+            ];
+
+            grid.innerHTML = cards.map(c => `
+                <article class="${c.cls}">
+                    <div class="impact-card-head"><span>${c.icon} ${escapeHtml(c.lbl)}</span><span class="impact-year-pill">${escapeHtml(yrLbl)}</span></div>
+                    <div class="impact-card-val">${escapeHtml(c.val)}</div>
+                    <p class="impact-card-desc">${escapeHtml(c.desc)}</p>
+                    <div class="impact-card-method">${escapeHtml(c.method)}</div>
+                </article>
+            `).join('');
         }
 
         function renderGenerationSection() {
@@ -1393,62 +1402,6 @@ STORY_SCRIPT_BODY: Final[str] = """
                 } else {
                     prevImp.style.display = 'none';
                 }
-            }
-
-            const exec1 = document.getElementById('exec-card1-body');
-            if (exec1 && PREVISION_CTX && t.exec_card1_tpl) {
-                exec1.innerHTML = t.exec_card1_tpl
-                    .replace('{sc_kwh}', escapeHtml(fmtKwh(Number(PREVISION_CTX.hourly_sc_kwh || 0))))
-                    .replace('{sc_rate}', fmtNum(Number(PREVISION_CTX.hourly_sc_rate || 0), 1))
-                    .replace('{base_kwh}', escapeHtml(fmtKwh(Number(PREVISION_CTX.single_sc_kwh || 0))))
-                    .replace('{gain_kwh}', escapeHtml(fmtKwh(Number(PREVISION_CTX.gain_total_kwh || 0))))
-                    .replace('{gain_pct}', fmtNum(Number(PREVISION_CTX.gain_total_pct || 0), 1));
-            }
-            const exec2 = document.getElementById('exec-card2-body');
-            if (exec2 && STORY_DATA.cups && STORY_DATA.cups.length) {
-                const lead = STORY_DATA.cups[0];
-                const leadUse = escapeHtml(lead.use || lead.cups);
-                const leadPct = fmtNum(Number(lead.consumption_share_pct || 0), 1);
-                if (SPOTLIGHT_META && SPOTLIGHT_META.has_both && t.exec_card2_spot_tpl) {
-                    exec2.innerHTML = t.exec_card2_spot_tpl
-                        .replace('{lead_use}', leadUse)
-                        .replace('{lead_pct}', leadPct)
-                        .replace('{mover_use}', escapeHtml(SPOTLIGHT_META.use || leadUse))
-                        .replace('{w}', escapeHtml(SPOTLIGHT_META.winter_pct || '0.0'))
-                        .replace('{s}', escapeHtml(SPOTLIGHT_META.summer_pct || '0.0'));
-                } else if (t.exec_card2_top_tpl) {
-                    exec2.innerHTML = t.exec_card2_top_tpl
-                        .replace('{lead_use}', leadUse)
-                        .replace('{lead_pct}', leadPct)
-                        .replace('{top_kwh}', escapeHtml(fmtKwh(Number(lead.annual_consumption_kwh || 0))));
-                }
-            }
-            const exec3 = document.getElementById('exec-card3-body');
-            if (exec3 && STORY_DATA.cups) {
-                const cCount = String(STORY_DATA.cups.length);
-                const recKwh = Number((STORY_DATA.consumption && STORY_DATA.consumption.recovered_kwh) || 0);
-                if (recKwh > 0 && t.exec_card3_rec_tpl) {
-                    exec3.innerHTML = t.exec_card3_rec_tpl
-                        .replace('{cups_count}', cCount)
-                        .replace('{rec_kwh}', escapeHtml(fmtKwh(recKwh)));
-                } else if (t.exec_card3_tpl) {
-                    exec3.innerHTML = t.exec_card3_tpl.replace('{cups_count}', cCount);
-                }
-            }
-            const trustComp = document.getElementById('trust-completeness-val');
-            if (trustComp) {
-                const incN = Number(trustComp.getAttribute('data-inc-count') || 0);
-                trustComp.textContent = incN > 0 ? t.trust_inc_tpl.replace('{inc}', String(incN)) : t.trust_all_complete;
-            }
-            const trustWeather = document.getElementById('trust-weather-val');
-            if (trustWeather) {
-                const hasW = trustWeather.getAttribute('data-has-weather') === 'true';
-                trustWeather.textContent = hasW ? t.trust_weather_ok : t.trust_weather_none;
-            }
-            const trustInt = document.getElementById('trust-integrity-val');
-            if (trustInt) {
-                const anomN = Number(trustInt.getAttribute('data-anom-hours') || 0);
-                trustInt.textContent = anomN > 0 ? t.trust_flagged_tpl.replace('{count}', String(anomN)) : t.trust_clean_status;
             }
         }
 
