@@ -67,7 +67,7 @@ The codebase is organized into focused, modular layers with clear separation of 
 - **🧪 Directive 6 — Test Completeness:** Include automated unit tests in `tests/` for all changes and run `.venv/bin/pytest` before finalizing.
 - **🧹 Directive 7 — Ruff & Pre-Commit Adherence:** Pass `.venv/bin/ruff check --fix .` and `.venv/bin/ruff format .` prior to committing.
 - **📝 Directive 8 — Conventional Commits & CalVer:** Use Conventional Commits (`feat:`, `fix:`, `perf:`, `refactor:`, `docs:`) and run `python3 -m src.version bump` (`check` validates sync) on every commit.
-- **📚 Directive 9 — Documentation, Raw-Data Integrity & Backlog Sync:** Never invent, modify, or silently alter raw base readings during ingestion or curation; update `docs/GUIDE_EN.md` and `docs/GUIDE_ES.md` in tandem on schema, solver, presentation, or CLI changes; track future tasks in [`BACKLOG.md`](BACKLOG.md) under the 7 prioritized pillars (`Data Accuracy`, `Simplicity`, `Performance`, `Didactical Documentation`, `Design`, `Accessibility`, `Disruptive Features`; strictly in that priority order, max 2 per pillar) and remove completed items.
+- **📚 Directive 9 — Documentation & Backlog Sync:** Update `docs/GUIDE_EN.md` and `docs/GUIDE_ES.md` in tandem on schema, solver, presentation, or CLI changes; track future tasks in [`BACKLOG.md`](BACKLOG.md) under the 7 categories (`Features`, `Architecture`, `Cohesion`, `Security`, `Documentation`, `Simplicity`, `Design`; max 2 per category) and remove completed items.
 
 ```bash
 .venv/bin/ruff check --fix . && .venv/bin/ruff format . && .venv/bin/pytest -q && python3 -m src.version check
