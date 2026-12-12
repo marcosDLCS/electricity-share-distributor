@@ -154,6 +154,7 @@ def render_init_success(
     precision: int = 0,
     was_already: bool = False,
     cleared_files: int = 0,
+    demo_files_count: int = 0,
 ) -> None:
     """Render initialization result card."""
     title_key = "init_title_reinit" if was_already else "init_title_success"
@@ -179,6 +180,16 @@ def render_init_success(
         clean_text = t("init_clean_ready", lang=lang)
         lines.append(
             f"[dimmed]• {t('init_lbl_output', lang=lang)}: [info]{clean_text}[/info][/dimmed]"
+        )
+
+    if demo_files_count > 0:
+        demo_text = t("init_demo_seeded", lang=lang, count=demo_files_count)
+        next_text = t("init_demo_next_steps", lang=lang)
+        lines.append(
+            f"[dimmed]• {t('init_lbl_demo', lang=lang)}: [success]{demo_text}[/success][/dimmed]"
+        )
+        lines.append(
+            f"[dimmed]• {t('init_lbl_next', lang=lang)}: [info]{next_text}[/info][/dimmed]"
         )
 
     console.print()

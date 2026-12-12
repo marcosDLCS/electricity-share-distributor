@@ -8,6 +8,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Final
 
+from src.domain.exceptions import ValidationError
+
 # Default paths
 DEFAULT_INPUT_DIR: Final[Path] = Path(".input")
 DEFAULT_CONSUMPTION_DIR: Final[Path] = Path(".input/consumption")
@@ -18,6 +20,12 @@ DEFAULT_CUPS_CONFIG_PATH: Final[Path] = Path(".input/cups/cups.json")
 DEFAULT_OUTPUT_DIR: Final[Path] = Path(".output")
 DEFAULT_CURATED_DIR: Final[Path] = Path(".curated")
 CONFIG_FILE_PATH: Final[Path] = Path(".esd_config.json")
+
+# Synthetic Madrid demo community defaults (GDPR-safe)
+DEMO_LATITUDE: Final[float] = 40.4168
+DEMO_LONGITUDE: Final[float] = -3.7038
+_DEMO_SYNTHETIC_PREFIX: Final[str] = "ES00210000000000"
+_DEMO_GENERATION_FILENAME: Final[str] = "demo_plant_2025_2026.xlsx"
 
 # Default precision for share distribution percentages (0, 1, or 2 decimals)
 DEFAULT_SHARE_PRECISION: Final[int] = 0
@@ -316,3 +324,99 @@ def clear_output_directory(output_dir: Path | str = DEFAULT_OUTPUT_DIR) -> int:
         except Exception:
             pass
     return count
+
+
+def get_demo_community_dir() -> Path:
+    """Return the bundled GDPR-safe synthetic sample community dataset directory."""
+    return Path(__file__).resolve().parent.parent / "examples" / "sample_community"
+
+
+def _ensure_no_real_user_data(config: AppConfig) -> None:
+    """Abort demo seeding if non-synthetic consumption, generation, or CUPS files exist."""
+    cons_dir = Path(config.consumption_dir)
+    if cons_dir.exists():
+        for csv_path in cons_dir.rglob("*.csv"):
+            if csv_path.name.startswith("."):
+                continue
+            if not csv_path.name.startswith(_DEMO_SYNTHETIC_PREFIX):
+                raise ValidationError(
+                    f"Existing consumption data detected ('{csv_path.name}'). "
+                    "Run 'esd clean' or move existing files before using '--demo'."
+                )
+
+    gen_dir = Path(config.generation_dir)
+    if gen_dir.exists():
+        for excel_path in gen_dir.iterdir():
+            if (
+                excel_path.is_file()
+                and not excel_path.name.startswith(".")
+                and excel_path.suffix.lower() in (".xlsx", ".xls")
+                and excel_path.name != _DEMO_GENERATION_FILENAME
+            ):
+                raise ValidationError(
+                    f"Existing generation data detected ('{excel_path.name}'). "
+                    "Run 'esd clean' or move existing files before using '--demo'."
+                )
+
+    cups_path = Path(config.cups_config_path)
+    if cups_path.is_file():
+        try:
+            raw_cups = json.loads(cups_path.read_text(encoding="utf-8"))
+        except Exception:
+            raw_cups = []
+        if isinstance(raw_cups, list):
+            for entry in raw_cups:
+                if isinstance(entry, dict):
+                    cid = str(entry.get("cups") or entry.get("id") or "").strip()
+                    if cid and not cid.startswith(_DEMO_SYNTHETIC_PREFIX):
+                        raise ValidationError(
+                            f"Existing non-synthetic CUPS config detected in '{cups_path}'. "
+                            "Back it up before running 'esd init --demo'."
+                        )
+
+
+def seed_demo_workspace(config: AppConfig, demo_dir: Path | None = None) -> int:
+    """Copy the GDPR-safe synthetic demo dataset into the configured workspace directories.
+
+    Refuses to overwrite existing non-synthetic community files, clears stale curated caches,
+    and updates coordinates on ``config`` to Madrid (40.4168, -3.7038).
+
+    Returns:
+        Total number of synthetic files copied into the workspace.
+    """
+    source_dir = demo_dir or get_demo_community_dir()
+    if not source_dir.is_dir():
+        raise ValidationError(f"Bundled demo community dataset not found: {source_dir}")
+
+    _ensure_no_real_user_data(config)
+    ensure_directories(config=config)
+
+    cons_dst = Path(config.consumption_dir)
+    gen_dst = Path(config.generation_dir)
+    weather_dst = Path(config.weather_dir)
+    cups_dst = Path(config.cups_config_path)
+    cups_dst.parent.mkdir(parents=True, exist_ok=True)
+
+    copied = 0
+    for src_csv in sorted((source_dir / "consumption").glob("*.csv")):
+        shutil.copy2(src_csv, cons_dst / src_csv.name)
+        copied += 1
+
+    for src_xlsx in sorted((source_dir / "generation").glob("*.xlsx")):
+        shutil.copy2(src_xlsx, gen_dst / src_xlsx.name)
+        copied += 1
+
+    for src_weather in sorted((source_dir / "weather").glob("*.csv")):
+        shutil.copy2(src_weather, weather_dst / src_weather.name)
+        copied += 1
+
+    src_cups = source_dir / "cups" / "cups.json"
+    if not src_cups.is_file():
+        raise ValidationError(f"Demo CUPS configuration file not found: {src_cups}")
+    shutil.copy2(src_cups, cups_dst)
+    copied += 1
+
+    clear_output_directory(Path(config.curated_dir))
+    config.latitude = DEMO_LATITUDE
+    config.longitude = DEMO_LONGITUDE
+    return copied

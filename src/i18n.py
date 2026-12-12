@@ -55,10 +55,15 @@ STRUCTURED_TRANSLATIONS: dict[str, dict[str, dict[str, str]]] = {
                 "    esd clean       Remove generated files from .output/.curated/weather\n"
                 "  Global flags: -V/--version, -h/--help (run bare 'esd' for this guide)"
             ),
+            "help_init_demo": "Populate workspace with the GDPR-safe synthetic demo community.",
             "help_workflow_heading": "QUICK WORKFLOW & OUTPUT DELIVERABLES",
             "init_clean_cleared": "Cleared {count} file(s) from .output",
             "init_clean_ready": "Ready & clean",
+            "init_demo_next_steps": "Run 'esd doctor' then 'esd calculate'",
+            "init_demo_seeded": "{count} synthetic files loaded (Madrid, 4 CUPS)",
+            "init_lbl_demo": "Demo Data",
             "init_lbl_lang": "Language",
+            "init_lbl_next": "Next Steps",
             "init_lbl_output": "Output Directory",
             "init_lbl_precision": "Share Precision",
             "init_lbl_timestamp": "Timestamp",
@@ -214,10 +219,15 @@ STRUCTURED_TRANSLATIONS: dict[str, dict[str, dict[str, str]]] = {
                 "    esd clean       Limpiar archivos generados de .output/.curated/clima\n"
                 "  Flags globales: -V/--version, -h/--help ('esd' sin args abre esta guía)"
             ),
+            "help_init_demo": "Poblar el espacio de trabajo con la comunidad demo sintética segura (RGPD).",
             "help_workflow_heading": "FLUJO RÁPIDO Y ENTREGABLES",
             "init_clean_cleared": "Se eliminaron {count} archivo(s) de .output",
             "init_clean_ready": "Listo y limpio",
+            "init_demo_next_steps": "Ejecuta 'esd doctor' y 'esd calculate'",
+            "init_demo_seeded": "{count} archivos sintéticos cargados (Madrid, 4 CUPS)",
+            "init_lbl_demo": "Datos Demo",
             "init_lbl_lang": "Idioma",
+            "init_lbl_next": "Siguientes Pasos",
             "init_lbl_output": "Directorio de salida",
             "init_lbl_precision": "Precisión de reparto",
             "init_lbl_timestamp": "Fecha y hora",

@@ -83,6 +83,27 @@ timestamp;year;month;day;hour;day_of_week;is_weekend;cups_id;use;raw_consumption
 
 On the primary supply point, `esd` adopts $\max(C_{\text{DATADIS}}, C_{\text{inverter}})$ — non-destructively capturing full physical behind-the-meter demand without ever erasing positive fiscal DATADIS readings during inverter outages. The primary supply also records physically conserved plant flows ($SC_{\text{primary}, h} = \min(G_h, C_{\text{final}, h})$, `exported_energy`, and `imported_energy`), while secondary supplies carry zero individual plant flows before collective allocation. Records sort chronologically and alphabetically by facility `use`, and missing Open-Meteo years (`temperature` °C, `cloud_cover` 0–100%, WMO `weather_code`, `is_day` 0/1) are automatically downloaded from `cups.json` coordinates.
 
+### 3.1 Worked Neighbor Walkthrough: Tracing 1 Peak Solar Hour
+
+To see why reconciliation and optimal $\beta_i$ shares matter in euros, trace one sunny midday hour (**May 15, 12:00–13:00**) in a 4-CUPS community whose rooftop array generates **$G_h = 20.0\text{ kWh}$**:
+
+1. **Physical Demand vs. DATADIS "Fake Zero":**
+   - `ES0021000000000001AA` (**Aerotermia**, primary behind-the-meter circuit) draws **11.0 kWh** directly from the inverter, so the street meter imports **0.0 kWh** (a "fake zero" in DATADIS). `esd` reconciles $\max(0.0, 11.0) = \mathbf{11.0\text{ kWh}}$.
+   - Secondary facilities draw independently from the grid: **Piscina** (`02BB`) = **5.0 kWh**, **Garaje** (`03CC`) = **3.0 kWh**, **Alumbrado** (`04DD`) = **1.0 kWh** (total community load = **20.0 kWh**).
+2. **Naive Equal Split (`25%` each) vs. Optimal `esd` Split (`55% / 25% / 15% / 5%`):**
+
+| Facility (`CUPS`) | True Load | Naive `25%` (`5.0 kWh`) SC / Grid / Surplus | Optimal `esd` ($\beta_i$) SC / Grid / Surplus |
+| :--- | :---: | :---: | :---: |
+| **Aerotermia** (`…00000001AA`) | `11.0 kWh` | `5.0` / `6.0` / `0.0 kWh` | **55%** (`11.0`): `11.0` / `0.0` / `0.0 kWh` |
+| **Piscina** (`…00000002BB`) | `5.0 kWh` | `5.0` / `0.0` / `0.0 kWh` | **25%** (`5.0`): `5.0` / `0.0` / `0.0 kWh` |
+| **Garaje** (`…00000003CC`) | `3.0 kWh` | `3.0` / `0.0` / `2.0 kWh` | **15%** (`3.0`): `3.0` / `0.0` / `0.0 kWh` |
+| **Alumbrado** (`…00000004DD`) | `1.0 kWh` | `1.0` / `0.0` / `4.0 kWh` | **5%** (`1.0`): `1.0` / `0.0` / `0.0 kWh` |
+| **Community Total** | **`20.0 kWh`** | **`14.0` SC / `6.0` Grid / `6.0` Surplus** | **`20.0` SC / `0.0` Grid / `0.0` Surplus** |
+
+3. **Electricity Bill Impact (Illustrative Spain Tariff: €0.18/kWh import vs. €0.05/kWh surplus credit):**
+   - **Under Naive 25% Splitting:** The community pays `6.0 × €0.18 = €1.08` for Aerotermia grid import and receives `6.0 × €0.05 = €0.30` for spilled Garage/Lighting surplus $\rightarrow$ **€0.78 net hourly cost**.
+   - **Under Optimal `esd` Coefficients:** Zero grid import and zero wasted spill $\rightarrow$ **€0.00 net cost**, saving **€0.78 in one hour** (`6.0 kWh` shifted from `€0.05` surplus back to `€0.18` self-consumption).
+
 ---
 
 ## 4. 🧠 Core Heuristics Explained (Without Complex Math)
@@ -132,6 +153,19 @@ Continental Spain observes European Daylight Saving Time (23h on the last Sunday
 - **Autumn Repeated Hour (`02:00` CEST/CET):** When clocks step back, DATADIS exports and inverter Excel logs both contain two separate `02:00` entries on that switchback date.
 - **Zero-Loss Within-File Consolidation:** Before merging overlapping files, `consolidate_autumn_dst` sums the two intra-day `02:00` intervals inside each source file so 100% of 25-hour autumn energy is preserved without double counting overlapping exports.
 
+### 4.10 How to Spot Malfunctions & Anomalies in Your Community Data
+
+Because `esd` never alters raw meter or inverter files, real community anomalies surface transparently during `esd doctor` and inside the interactive HTML report:
+
+| Symptom in `esd doctor` / Report | Likely Physical Root Cause | Impact on `esd` & Recommended Action |
+| :--- | :--- | :--- |
+| **Identical non-zero kWh repeated $\ge 24\text{h}$** in Ch. 2 | Frozen utility meter or estimated/stuck DATADIS CSV export | Re-download fiscal period from DATADIS or contact DSO to validate meter telemetry. |
+| **Warning: `>=48h zero generation`** in `doctor` + SEI dip in Ch. 3 | Tripped solar inverter, DC breaker off, or FusionSolar datalogger outage | Zero-Dropout Guard keeps DATADIS load intact; inspect inverter AC/DC breakers and Wi-Fi dongle. |
+| **Warning: `generation < exported energy`** in `doctor` | Reversed inverter CT clamp or mismatched FusionSolar Excel export | Check current-transformer orientation at the main breaker or re-export plant report. |
+| **`*` / `[Inc]` badge** on a month (`—` in shares matrix) | Partial month ($\le 90\%$ hours or missing start/end days) | Excluded automatically from YoY `%` deltas and coefficients; export full calendar month once closed. |
+| **23h March / 25h October day** in logs | Normal European DST spring forward / autumn fall-back | `consolidate_autumn_dst` sums both `02:00` intervals cleanly; no manual CSV editing needed. |
+| **Sustained overnight baseload jump** in Ch. 2 & Ch. 4 heatmap | Pool timer stuck ON, leaking aerothermal valve, or garage lights bypassed | Inspect circuit timers/valves during the flagged dates shown in Chapter 2 & Chapter 4. |
+
 ---
 
 ## 5. 📊 Community Energy Balance & 4-Way Progression
@@ -167,9 +201,10 @@ graph TD
 ```
 
 ### Step 1: Initialize Workspace & Config (`esd init` / `esd config`)
-Creates `.input/`, `.curated/`, and `.output/`, configures UI language (`en`/`es`), decimal precision (`0`/`1`/`2`), Open-Meteo coordinates (`--latitude`/`--longitude`), and folder or `cups.json` paths (`--cups-file`) once in `.esd_config.json` (shared automatically across `doctor`, `calculate`, and `clean`):
+Creates `.input/`, `.curated/`, and `.output/`, configures UI language (`en`/`es`), decimal precision (`0`/`1`/`2`), Open-Meteo coordinates (`--latitude`/`--longitude`), and folder or `cups.json` paths (`--cups-file`) once in `.esd_config.json` (shared automatically across `doctor`, `calculate`, and `clean`). Pass `--demo` to test immediately with our synthetic Madrid community (see the [5-Minute Demo Tour](../examples/sample_community/TOUR.md)):
 ```bash
-esd init [--lang en|es] [--precision 0|1|2]
+esd init [--lang en|es] [--precision 0|1|2] [--demo]
+esd init --demo
 esd config [--lang es] [--precision 2] [--latitude 40.4168 --longitude -3.7038] [--cups-file .input/cups/cups.json]
 ```
 
@@ -219,6 +254,17 @@ esd clean [--force]
 | `*_esd_fortnight_shares.csv` | CSV (`;`) | `calculate`: Fortnight (`1`: days 1–15, `2`: days 16–end) allocation breakdown per CUPS with monthly half-period balances. |
 | `*_esd_fortnight_shares_lite.csv` | CSV (`;`) | `calculate`: Compact fortnight $\beta_i$ % matrix with CUPS (`cups`, `use`) on the Y axis and fortnights (`01-1`..`12-2`) on the X axis. |
 | `*_esd_hourly_shares.csv` | CSV (`;`) | `calculate`: Full hourly series recording consumption, generation, shares (1% active floor) and integer Solar Efficiency Index (`0`–`100`). |
+
+### 7.1 Step-by-Step Spanish DSO Filing Checklist (RD 244/2019 & Orden TED/1247/2021)
+
+Once `.output/` deliverables are generated, follow these six steps to make your community shares legally active:
+
+1. **Audit Data Health First (`esd doctor`):** Confirm zero blocking errors and review any outage or `[Inc]` flags before relying on annual totals.
+2. **Choose Regulatory Modality:** Select **monthly fixed/calendar coefficients** (RD 244/2019, `*_esd_monthly_shares_lite.csv`) or **hourly dynamic 24h profiles** (Orden TED/1247/2021, `*_esd_hourly_shares.csv`) depending on what your electricity retailer (*comercializadora*) supports.
+3. **Verify Strict 100.00% Sums & Bylaws:** Confirm every filed month/hour sums to exactly `1.0000` (100%) and complies with HOA `min_share`/`max_share` limits in `cups.json`.
+4. **Approve the Distribution Agreement (*Acuerdo de Reparto*):** Present `*_esd_interactive_report.html` to the Homeowners Assembly (*Junta de Propietarios*) and record agreement across participating CUPS.
+5. **File with DSO / Retailer & Respect the 4-Month Rule:** Submit the signed agreement listing each CUPS and $\beta_i$ to your distributor (*distribuidora*: i-DE, e-distribución, UFD, etc.) via your representative retailer; under RD 244/2019, coefficients can only be updated once every **4 months**.
+6. **Verify the First Billed Cycle:** Cross-check the first post-activation invoices for every CUPS to confirm *energía autoconsumida* matches the filed $\beta_i$, and re-run `esd calculate` periodically as seasonal equipment changes.
 
 ---
 

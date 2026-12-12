@@ -27,8 +27,6 @@ This document tracks prioritized, actionable improvement tasks for **Electricity
 
 | ID | Priority | Category | Strategic Pillar | Task |
 | :--- | :--- | :--- | :--- | :--- |
-| `DOC-1` | `P2` | `Documentation` | Didactical Documentation | Upgrade Bilingual Guides (`GUIDE_EN.md` & `GUIDE_ES.md`) with Worked Neighbor Walkthroughs |
-| `DOC-2` | `P2` | `Documentation` | Didactical Documentation & Simplicity | Slim `README.md` & Ship a GDPR-Safe Synthetic Demo Community Tour |
 | `DES-1` | `P2` | `Design` | Design & Accessibility | Elevate HTML Report into an Assembly-Ready Narrative with Full WCAG 2.1 AA Compliance |
 | `DES-2` | `P2` | `Design` | Design & Accessibility | Craft Signature 80-Column Terminal UX with Human-Readable Labels & `NO_COLOR`/`--plain` Accessibility |
 | `FEAT-1` | `P3` | `Features` | New Disruptive Features (Deferred) | Automated Anomaly, Drift & Equipment Malfunction Detector |
@@ -74,21 +72,7 @@ _No pending tasks._
 
 ## 📚 Documentation
 
-### `DOC-1` (`P2`) — Upgrade Bilingual Guides (`GUIDE_EN.md` & `GUIDE_ES.md`) with Worked Neighbor Walkthroughs
-- **Goal:** Turn the technical guides into genuinely didactical, plain-language handbooks that any HOA president, neighbor, or property manager can follow without a math background.
-- **Target Components:** `docs/GUIDE_EN.md` and `docs/GUIDE_ES.md`.
-- **Acceptance Criteria:**
-  1. Add a concrete 1-hour worked numerical walkthrough tracing rooftop PV -> primary meter fake zero -> collective $\beta_i$ allocation -> electricity bill effect.
-  2. Add a visual "How to Spot Malfunctions & Anomalies in Your Community Data" troubleshooting table covering meter freezes, inverter dropouts, missing months, and DST shifts.
-  3. Add a step-by-step Spanish DSO filing checklist (RD 244/2019 & Orden TED/1247/2021), maintaining strict EN/ES parity and concise prose.
-
-### `DOC-2` (`P2`) — Slim `README.md` & Ship a GDPR-Safe Synthetic Demo Community Tour
-- **Goal:** Eliminate documentation duplication in `README.md` and let new users experience `esd doctor` and `esd calculate` immediately with realistic synthetic data.
-- **Target Components:** `README.md`, `examples/sample_community/` (or `esd init --demo`), `src/cli.py`, `docs/GUIDE_EN.md`, `docs/GUIDE_ES.md`, and `tests/`.
-- **Acceptance Criteria:**
-  1. Trim `README.md` by ~35% into a crisp quick-start and command overview that links to `docs/GUIDE_EN.md` and `docs/GUIDE_ES.md` for deep conceptual content.
-  2. Ship a compact, 100% synthetic sample community using exclusively `ES0021000000000001AA`..`04DD` (e.g., Aerotermia, Piscina, Garaje, Alumbrado) with realistic PV generation and one intentional anomaly, verified clean by `python3 -m src.security`.
-  3. Pair the demo dataset with an annotated 5-minute guided tour explaining every terminal table and HTML report chapter.
+_No pending tasks._
 
 ---
 

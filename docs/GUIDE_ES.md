@@ -83,6 +83,27 @@ timestamp;year;month;day;hour;day_of_week;is_weekend;cups_id;use;raw_consumption
 
 Para el suministro principal, `esd` adopta $\max(C_{\text{DATADIS}}, C_{\text{inversor}})$ — reconciliación no destructiva que captura la demanda real tras el contador sin sobrescribir jamás lecturas fiscales positivas DATADIS durante caídas de telemetría del inversor. Dicho punto principal recibe además los flujos de balance de planta conservados ($SC_{\text{principal}, h} = \min(G_h, C_{\text{final}, h})$, `exported_energy` e `imported_energy`), asignando cero a los demás suministros antes del reparto colectivo. El conjunto se ordena cronológicamente y alfabéticamente por uso `use`, e integra automáticamente `temperature` (°C), `cloud_cover` (0–100%), `weather_code` WMO e `is_day` (0/1) de Open-Meteo desde las coordenadas de `cups.json`.
 
+### 3.1 Caso Práctico Vecinal: Siguiendo 1 Hora de Sol Paso a Paso
+
+Para ver cómo impactan la reconciliación y los coeficientes $\beta_i$ en euros reales, sigamos una hora soleada de mediodía (**15 de mayo, 12:00–13:00**) en una comunidad de 4 CUPS con una planta fotovoltaica generando **$G_h = 20,0\text{ kWh}$**:
+
+1. **Demanda Física frente al "Falso Cero" DATADIS:**
+   - `ES0021000000000001AA` (**Aerotermia**, circuito principal tras el inversor) consume **11,0 kWh** directamente del tejado, así que el contador fiscal marca **0,0 kWh** importados ("falso cero" en DATADIS). `esd` reconcilia $\max(0,0, \; 11,0) = \mathbf{11,0\text{ kWh}}$.
+   - Los servicios secundarios toman energía de forma independiente: **Piscina** (`02BB`) = **5,0 kWh**, **Garaje** (`03CC`) = **3,0 kWh**, **Alumbrado** (`04DD`) = **1,0 kWh** (demanda comunitaria total = **20,0 kWh**).
+2. **Reparto Ingenuo (`25%` igual) frente a Reparto Óptimo `esd` (`55% / 25% / 15% / 5%`):**
+
+| Servicio (`CUPS`) | Carga Real | Reparto Ingenuo `25%` (`5,0 kWh`) SC / Red / Exced. | Óptimo `esd` ($\beta_i$) SC / Red / Exced. |
+| :--- | :---: | :---: | :---: |
+| **Aerotermia** (`…00000001AA`) | `11,0 kWh` | `5,0` / `6,0` / `0,0 kWh` | **55%** (`11,0`): `11,0` / `0,0` / `0,0 kWh` |
+| **Piscina** (`…00000002BB`) | `5,0 kWh` | `5,0` / `0,0` / `0,0 kWh` | **25%** (`5,0`): `5,0` / `0,0` / `0,0 kWh` |
+| **Garaje** (`…00000003CC`) | `3,0 kWh` | `3,0` / `0,0` / `2,0 kWh` | **15%** (`3,0`): `3,0` / `0,0` / `0,0 kWh` |
+| **Alumbrado** (`…00000004DD`) | `1,0 kWh` | `1,0` / `0,0` / `4,0 kWh` | **5%** (`1,0`): `1,0` / `0,0` / `0,0 kWh` |
+| **Total Comunidad** | **`20,0 kWh`** | **`14,0` SC / `6,0` Red / `6,0` Exced.** | **`20,0` SC / `0,0` Red / `0,0` Exced.** |
+
+3. **Efecto en la Factura Eléctrica (Tarifa Ilustrativa: 0,18 €/kWh compra red frente a 0,05 €/kWh compensación de excedentes):**
+   - **Con Reparto Ingenuo al 25%:** La comunidad paga `6,0 × 0,18 € = 1,08 €` por la compra de Aerotermia y recibe `6,0 × 0,05 € = 0,30 €` por excedentes de Garaje/Alumbrado $\rightarrow$ **0,78 € de coste neto horario**.
+   - **Con Coeficientes Óptimos `esd`:** Cero compra en red y cero vertido desperdiciado $\rightarrow$ **0,00 € de coste neto**, ahorrando **0,78 € en una sola hora** (`6,0 kWh` rescatados de excedente a `0,05 €` hacia autoconsumo directo a `0,18 €`).
+
 ---
 
 ## 4. 🧠 Heurísticas Clave Explicadas de Forma Sencilla
@@ -132,6 +153,19 @@ La España peninsular aplica el horario de verano europeo (23h el último doming
 - **Hora Repetida en Otoño (`02:00` CEST/CET):** Al atrasar el reloj, tanto DATADIS como el inversor emiten dos lecturas `02:00` en esa fecha.
 - **Consolidación Intradía sin Pérdidas ni Duplicados:** Antes de fusionar archivos solapados, `consolidate_autumn_dst` suma ambas lecturas dentro de cada fichero de origen conservando el 100% de la energía otoñal sin duplicaciones entre archivos.
 
+### 4.10 Cómo Detectar Averías y Anomalías en los Datos de tu Comunidad
+
+Como `esd` nunca altera ni maquilla las lecturas originales, cualquier anomalía real aflora de forma transparente en `esd doctor` y en el informe HTML interactivo:
+
+| Síntoma en `esd doctor` / Informe | Causa Física Probable | Impacto en `esd` y Acción Recomendada |
+| :--- | :--- | :--- |
+| **kWh idéntico no nulo repetido $\ge 24\text{h}$** en Cap. 2 | Contador bloqueado o exportación DATADIS estimada/congelada | Descarga de nuevo el periodo fiscal en DATADIS o reclama revisión del contador a la distribuidora. |
+| **Aviso: `>=48h zero generation`** en `doctor` + caída SEI en Cap. 3 | Inversor disparado, magnetotérmico abierto o caída del *datalogger* | La protección contra ceros preserva el consumo DATADIS; revisa protecciones del inversor y antena Wi-Fi. |
+| **Aviso: `generation < exported energy`** en `doctor` | Pinza toroidal del inversor invertida o exportación Excel incoherente | Comprueba la orientación de las pinzas de medida o vuelve a exportar el informe de FusionSolar. |
+| **Marca `*` / `[Inc]`** en un mes (`—` en matriz de reparto) | Mes incompleto ($\le 90\%$ horas o faltan días inicial/final) | Se excluye automáticamente de variaciones YoY `%` y cuotas; exporta el mes completo al cerrar. |
+| **Día de 23h en marzo o 25h en octubre** | Cambio de horario oficial europeo (DST) | `consolidate_autumn_dst` suma ambas horas `02:00` sin pérdida ni edición manual del CSV. |
+| **Repunte sostenido nocturno de base** en mapa de calor Cap. 2 y Cap. 4 | Programador de piscina bloqueado, válvula de aerotermia abierta o luz fija | Inspecciona relojes y válvulas del servicio afectado en las fechas destacadas del Cap. 2 y Cap. 4. |
+
 ---
 
 ## 5. 📊 Balance Energético Comunitario y Progresión en 4 Modalidades
@@ -167,9 +201,10 @@ graph TD
 ```
 
 ### Paso 1: Inicialización y Configuración (`esd init` / `esd config`)
-Crea `.input/`, `.curated/` y `.output/`, y configura idioma (`en`/`es`), decimales (`0`/`1`/`2`), coordenadas Open-Meteo (`--latitude`/`--longitude`), directorios y ruta a `cups.json` (`--cups-file`) una sola vez en `.esd_config.json` (compartido automáticamente por `doctor`, `calculate` y `clean`):
+Crea `.input/`, `.curated/` y `.output/`, y configura idioma (`en`/`es`), decimales (`0`/`1`/`2`), coordenadas Open-Meteo (`--latitude`/`--longitude`), directorios y ruta a `cups.json` (`--cups-file`) una sola vez en `.esd_config.json` (compartido automáticamente por `doctor`, `calculate` y `clean`). Añade `--demo` para probar al instante con nuestra comunidad sintética de Madrid (ver el [Tour Guiado Demo en 5 Minutos](../examples/sample_community/TOUR.md)):
 ```bash
-esd init [--lang en|es] [--precision 0|1|2]
+esd init [--lang en|es] [--precision 0|1|2] [--demo]
+esd init --demo
 esd config [--lang es] [--precision 2] [--latitude 40.4168 --longitude -3.7038] [--cups-file .input/cups/cups.json]
 ```
 
@@ -219,6 +254,17 @@ esd clean [--force]
 | `*_esd_fortnight_shares.csv` | CSV (`;`) | `calculate`: Desglose quincenal completo (`1`: días 1–15, `2`: días 16–fin) y balance energético por CUPS. |
 | `*_esd_fortnight_shares_lite.csv` | CSV (`;`) | `calculate`: Matriz quincenal compacta con porcentajes de reparto $\beta_i$ % (`cups`, `use` frente a quincenas `01-1`..`12-2`). |
 | `*_esd_hourly_shares.csv` | CSV (`;`) | `calculate`: Serie temporal horaria con consumo, producción, cuotas (suelo activo del 1%) e Índice de Eficiencia Solar entero (`0`–`100`). |
+
+### 7.1 Lista de Verificación Paso a Paso para Presentar ante la Distribuidora (RD 244/2019 y Orden TED/1247/2021)
+
+Una vez generados los entregables en `.output/`, sigue estos seis pasos para activar legalmente el reparto comunitario:
+
+1. **Verificar Salud de Datos (`esd doctor`):** Confirma cero errores bloqueantes y revisa cualquier aviso de apagón o mes incompleto `[Inc]` antes de aprobar los totales anuales.
+2. **Elegir Modalidad Regulatoria:** Escoge **coeficientes fijos/mensuales** (RD 244/2019, `*_esd_monthly_shares_lite.csv`) o **perfiles horarios dinámicos 24h** (Orden TED/1247/2021, `*_esd_hourly_shares.csv`) según lo admitido por vuestra comercializadora.
+3. **Validar Suma Estricta del 100,00% y Estatutos:** Comprueba que cada mes o franja horaria sume exactamente `1,0000` (100%) y respete los límites `min_share`/`max_share` declarados en `cups.json`.
+4. **Aprobar el Acuerdo de Reparto en Junta:** Presenta `*_esd_interactive_report.html` en Junta de Propietarios y firma el Acuerdo de Reparto con todos los CUPS participantes.
+5. **Presentar ante Comercializadora / Distribuidora y Respetar la Regla de los 4 Meses:** Registra el acuerdo firmado con los CUPS y cada $\beta_i$ ante tu distribuidora (i-DE, e-distribución, UFD, etc.) a través de la comercializadora representante; según el RD 244/2019, los coeficientes solo pueden modificarse una vez cada **4 meses**.
+6. **Auditar las Primeras Facturas Post-Activación:** Revisa las primeras facturas tras la activación para confirmar que la *energía autoconsumida* de cada CUPS coincide con el $\beta_i$ presentado y recalcula periódicamente con `esd calculate` si cambian los hábitos estacionales.
 
 ---
 

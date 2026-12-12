@@ -1,0 +1,25 @@
+[
+  {
+    "cups": "ES0021000000000001AA",
+    "use": "Aerotermia",
+    "primary": true,
+    "latitude": 40.4168,
+    "longitude": -3.7038
+  },
+  {
+    "cups": "ES0021000000000002BB",
+    "use": "Piscina",
+    "primary": false
+  },
+  {
+    "cups": "ES0021000000000003CC",
+    "use": "Garaje",
+    "primary": false,
+    "min_share": 0.05
+  },
+  {
+    "cups": "ES0021000000000004DD",
+    "use": "Alumbrado",
+    "primary": false
+  }
+]

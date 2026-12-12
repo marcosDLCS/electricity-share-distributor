@@ -24,6 +24,7 @@ from src.config import (
     normalize_language_code,
     resolve_cups_config_path,
     save_config,
+    seed_demo_workspace,
     set_language,
     set_precision,
     validate_share_precision,
@@ -152,6 +153,11 @@ def init_command(
     precision: int | None = typer.Option(
         None, "--precision", "-p", help="Share decimals: 0, 1, or 2."
     ),
+    demo: bool = typer.Option(
+        False,
+        "--demo",
+        help="Populate workspace with the GDPR-safe synthetic demo community.",
+    ),
 ) -> None:
     """Initialize workspace dirs, clear .output, and save language and precision."""
     with _cli_error_boundary():
@@ -160,10 +166,13 @@ def init_command(
         cleared_count = clear_output_directory(Path(cfg.output_dir))
 
         if lang is None:
-            try:
-                raw_lang = typer.prompt(t("prompt_lang", lang=cfg.language), default="en")
-            except typer.exceptions.Abort, EOFError:
+            if demo:
                 raw_lang = "en"
+            else:
+                try:
+                    raw_lang = typer.prompt(t("prompt_lang", lang=cfg.language), default="en")
+                except typer.exceptions.Abort, EOFError:
+                    raw_lang = "en"
         else:
             raw_lang = lang
 
@@ -173,14 +182,17 @@ def init_command(
             _handle_cli_error(err)
 
         if precision is None:
-            try:
-                raw_precision = typer.prompt(
-                    t("prompt_precision", lang=target_lang),
-                    default=DEFAULT_SHARE_PRECISION,
-                    type=int,
-                )
-            except typer.exceptions.Abort, EOFError:
+            if demo:
                 raw_precision = DEFAULT_SHARE_PRECISION
+            else:
+                try:
+                    raw_precision = typer.prompt(
+                        t("prompt_precision", lang=target_lang),
+                        default=DEFAULT_SHARE_PRECISION,
+                        type=int,
+                    )
+                except typer.exceptions.Abort, EOFError:
+                    raw_precision = DEFAULT_SHARE_PRECISION
         else:
             raw_precision = precision
 
@@ -189,9 +201,17 @@ def init_command(
         except ValueError as err:
             _handle_cli_error(err)
 
-        ensure_directories(config=cfg)
-        set_language(target_lang)
-        set_precision(target_precision)
+        demo_files_count = 0
+        if demo:
+            demo_files_count = seed_demo_workspace(cfg)
+            cfg.language = target_lang
+            cfg.share_precision = target_precision
+            save_config(cfg)
+        else:
+            ensure_directories(config=cfg)
+            set_language(target_lang)
+            set_precision(target_precision)
+
         ts = mark_initialized(version=get_version())
         render_init_success(
             lang=target_lang,
@@ -199,6 +219,7 @@ def init_command(
             precision=target_precision,
             was_already=was_already,
             cleared_files=cleared_count,
+            demo_files_count=demo_files_count,
         )
 
 
