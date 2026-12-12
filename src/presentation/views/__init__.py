@@ -21,7 +21,9 @@ _LAZY_EXPORTS: dict[str, str] = {
     "render_doctor_report": "src.presentation.views.doctor",
     "render_coefficients_matrix_table": "src.presentation.views.matrix",
     "render_community_summary": "src.presentation.views.summary",
-    "render_monthly_trajectory_table": "src.presentation.views.trajectory",
+    "render_monthly_consumption_yoy_table": "src.presentation.views.summary",
+    "render_monthly_generation_yoy_table": "src.presentation.views.summary",
+    "render_monthly_yoy_table": "src.presentation.views.summary",
 }
 
 __all__ = list(_LAZY_EXPORTS)

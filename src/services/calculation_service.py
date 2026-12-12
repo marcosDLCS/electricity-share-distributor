@@ -21,6 +21,7 @@ from src.presentation.story_data import build_story_context
 if TYPE_CHECKING:
     import pandas as pd
 
+    from src.presentation.story_data import StoryReportContext
     from src.services.curation_service import CurationResult
 
 
@@ -52,6 +53,7 @@ class CalculationResult:
     curated_csv: Path
     exported_paths: list[Path]
     curation_result: CurationResult | None = None
+    story_context: StoryReportContext | None = None
 
 
 class CalculationService:
@@ -334,4 +336,5 @@ class CalculationService:
             metadata=aligned.metadata,
             curated_csv=curated_csv,
             exported_paths=exported_paths,
+            story_context=story_context,
         )

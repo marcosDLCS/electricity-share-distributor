@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from src.presentation.views.matrix import _format_heatmap_cell
 
 
@@ -28,10 +30,18 @@ def test_format_heatmap_cell_styling() -> None:
 
 
 def test_render_community_summary_output() -> None:
-    """Verify that render_community_summary renders 6 energy KPIs and 3-way progression."""
+    """Verify render_community_summary renders 6 KPIs, merged metadata, and drops 4-way table."""
     from src.ingestion.schema import IngestionSummary
     from src.optimization.models import CommunityMonthlyMetrics, OptimizationResult
     from src.presentation.console import console
+    from src.presentation.story_data import (
+        ConsumptionHistoryData,
+        FortnightMatrixData,
+        GenerationHistoryData,
+        MonthlySeriesYear,
+        SeasonalSpotlight,
+        StoryReportContext,
+    )
     from src.presentation.views.summary import render_community_summary
 
     summary = IngestionSummary(
@@ -74,8 +84,54 @@ def test_render_community_summary_output() -> None:
         hourly_share_self_consumed_kwh=1250.0,
     )
 
+    cons_2026 = MonthlySeriesYear(
+        year=2026,
+        values=[None, None, None, None, 1500.0] + [None] * 7,
+        statuses=["no_data", "no_data", "no_data", "no_data", "complete"] + ["no_data"] * 7,
+        days=[(0, 31)] * 12,
+        annual_total_kwh=1500.0,
+        complete_months_count=1,
+    )
+    story_ctx = StoryReportContext(
+        active_cups=[],
+        consumption_history=ConsumptionHistoryData(
+            years=[2026],
+            cups_order=summary.cups_list,
+            community={2026: cons_2026},
+            by_cups={},
+            reference_period_label="2026",
+            reconciled_hours_count=0,
+            recovered_kwh=0.0,
+        ),
+        generation_history=GenerationHistoryData(
+            years=[],
+            by_year={},
+            solar_hours_demand_by_month=[None] * 12,
+        ),
+        seasonal_spotlight=SeasonalSpotlight(
+            winter=None,
+            summer=None,
+            top_mover_cups="",
+            top_mover_use="",
+            top_mover_winter_pct=0.0,
+            top_mover_summer_pct=0.0,
+        ),
+        fortnight_matrix=FortnightMatrixData(
+            cups_list=[],
+            cups_uses={},
+            periods=[],
+            matrix={},
+            period_sums={},
+            has_fortnight_data=False,
+        ),
+        has_multi_year_consumption=False,
+        has_multi_year_generation=False,
+    )
+
     with console.capture() as capture:
-        render_community_summary(summary, tot, lang="en", opt_result=opt_result)
+        render_community_summary(
+            summary, tot, lang="en", opt_result=opt_result, story_context=story_ctx
+        )
 
     output = capture.get()
     # Check 6 core energy KPIs
@@ -84,13 +140,16 @@ def test_render_community_summary_output() -> None:
     assert "1,200.00 kWh" in output
     assert "1,100.00 kWh" in output
     assert "900.00 kWh" in output
-    # Check 3-way progression table
-    assert "Current (No Share)" in output
-    assert "Monthly Share (RD 244/2019)" in output
-    assert "Hourly Share (Order TED)" in output
-    assert "800.0" in output
-    assert "1,100.0" in output
-    assert "1,250.0" in output
+    # Check merged metadata fields (CUPS, date range, peak month, readings)
+    assert "2 CUPS" in output
+    assert "2026-05-01" in output
+    assert "2026-05-31" in output
+    assert "May 2026 (1,500 kWh)" in output
+    assert "744 h" in output
+    # Check 4-way progression table is removed from console overview
+    assert "Current (No Share)" not in output
+    assert "Monthly Share (RD 244/2019)" not in output
+    assert "Hourly Share (Order TED)" not in output
 
 
 def test_decluttered_views_80col_en_es(tmp_path: object, monkeypatch: object) -> None:
@@ -240,7 +299,7 @@ def test_unified_semantic_theme_and_rounded_framing_en_es(
     from src.presentation.views import common as common_view
     from src.presentation.views import curate as curate_view
     from src.presentation.views import matrix as matrix_view
-    from src.presentation.views import trajectory as trajectory_view
+    from src.presentation.views import summary as summary_view
 
     views_dir = Path("src/presentation/views")
     raw_color_re = re.compile(
@@ -256,7 +315,7 @@ def test_unified_semantic_theme_and_rounded_framing_en_es(
 
     buf = StringIO()
     con = Console(file=buf, width=80, force_terminal=False, theme=CUSTOM_THEME)
-    for mod in (common_view, curate_view, matrix_view, trajectory_view):
+    for mod in (common_view, curate_view, matrix_view, summary_view):
         monkeypatch.setattr(mod, "console", con)  # type: ignore[attr-defined]
 
     cups_a = "ES0021000000000001AA"
@@ -351,14 +410,179 @@ def test_unified_semantic_theme_and_rounded_framing_en_es(
         },
     )
 
+    from src.presentation.story_data import (
+        ConsumptionHistoryData,
+        GenerationHistoryData,
+        MonthlySeriesYear,
+    )
+
+    sample_series = {
+        2025: MonthlySeriesYear(
+            year=2025,
+            values=[1000.0] * 10 + [None, None],
+            statuses=["complete"] * 10 + ["no_data", "no_data"],
+            days=[(30, 30)] * 12,
+            annual_total_kwh=10000.0,
+            complete_months_count=10,
+        ),
+        2026: MonthlySeriesYear(
+            year=2026,
+            values=[900.0] * 9 + [500.0, None, None],
+            statuses=["complete"] * 9 + ["incomplete", "no_data", "no_data"],
+            days=[(30, 30)] * 12,
+            annual_total_kwh=8600.0,
+            complete_months_count=9,
+        ),
+    }
+    cons_hist = ConsumptionHistoryData(
+        years=[2025, 2026],
+        cups_order=[cups_a, cups_b],
+        community=sample_series,
+        by_cups={},
+        reference_period_label="2026",
+        reconciled_hours_count=0,
+        recovered_kwh=0.0,
+    )
+    gen_hist = GenerationHistoryData(
+        years=[2025, 2026],
+        by_year=sample_series,
+        solar_hours_demand_by_month=[None] * 12,
+    )
+
     for lang in ("en", "es"):
         buf.truncate(0)
         buf.seek(0)
         common_view.render_help(lang=lang)
         common_view.render_version(lang=lang)
-        trajectory_view.render_monthly_trajectory_table(opt_res, lang=lang)
+        summary_view.render_monthly_consumption_yoy_table(cons_hist, lang=lang)
+        summary_view.render_monthly_generation_yoy_table(gen_hist, lang=lang)
         matrix_view.render_coefficients_matrix_table(opt_res, lang=lang, precision=0)
         curate_view.render_curate_summary(curated_ds, Path(str(tmp_path)) / "esd.csv", lang=lang)
         rendered = buf.getvalue()
         assert rendered.strip()
         assert max(len(line) for line in rendered.splitlines()) <= 80
+
+
+def test_render_monthly_yoy_tables_and_edge_cases(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify 2-year windowing, missing/incomplete dashes, base=0, polarity, and 80-col EN/ES."""
+    from io import StringIO
+
+    from rich.console import Console
+
+    from src.presentation.console import CUSTOM_THEME
+    from src.presentation.story_data import (
+        ConsumptionHistoryData,
+        GenerationHistoryData,
+        MonthlySeriesYear,
+    )
+    from src.presentation.views import summary as summary_view
+
+    buf = StringIO()
+    con = Console(
+        file=buf, width=80, force_terminal=True, color_system="standard", theme=CUSTOM_THEME
+    )
+    monkeypatch.setattr(summary_view, "console", con)
+
+    # 3 years provided -> only last 2 (2025 & 2026) should render
+    y2024 = MonthlySeriesYear(
+        year=2024,
+        values=[500.0] * 12,
+        statuses=["complete"] * 12,
+        days=[(30, 30)] * 12,
+        annual_total_kwh=6000.0,
+        complete_months_count=12,
+    )
+    # Jan: 1000 -> 900 (-10.0%), Feb: 0 -> 100 (-), Mar: complete -> incomplete* (-), Apr+: no_data (-)
+    y2025 = MonthlySeriesYear(
+        year=2025,
+        values=[1000.0, 0.0, 800.0] + [None] * 9,
+        statuses=["complete", "complete", "complete"] + ["no_data"] * 9,
+        days=[(31, 31), (28, 28), (31, 31)] + [(0, 30)] * 9,
+        annual_total_kwh=1800.0,
+        complete_months_count=3,
+    )
+    y2026 = MonthlySeriesYear(
+        year=2026,
+        values=[900.0, 100.0, 400.0] + [None] * 9,
+        statuses=["complete", "complete", "incomplete"] + ["no_data"] * 9,
+        days=[(31, 31), (28, 28), (15, 31)] + [(0, 30)] * 9,
+        annual_total_kwh=1400.0,
+        complete_months_count=2,
+    )
+
+    cons_hist = ConsumptionHistoryData(
+        years=[2024, 2025, 2026],
+        cups_order=[],
+        community={2024: y2024, 2025: y2025, 2026: y2026},
+        by_cups={},
+        reference_period_label="2026",
+        reconciled_hours_count=0,
+        recovered_kwh=0.0,
+    )
+    summary_view.render_monthly_consumption_yoy_table(cons_hist, lang="en")
+    out_en = buf.getvalue()
+    assert "2024" not in out_en
+    assert "2025" in out_en
+    assert "2026" in out_en
+    assert "-10.0%" in out_en
+    assert "400.0*" in out_en
+    assert "* Incomplete month" in out_en
+    assert "Total (Jan-Feb)" in out_en
+    # Comparable total: 2025 = 1,000.0, 2026 = 1,000.0 -> 0.0%
+    assert "0.0%" in out_en
+
+    # Single year generation table -> '-' in Var % column, and Spanish rendering <= 80 cols
+    buf.truncate(0)
+    buf.seek(0)
+    gen_hist = GenerationHistoryData(
+        years=[2026],
+        by_year={2026: y2026},
+        solar_hours_demand_by_month=[None] * 12,
+    )
+    summary_view.render_monthly_generation_yoy_table(gen_hist, lang="es")
+    out_es = buf.getvalue()
+    assert "Generación Solar Mensual (kWh)" in out_es
+    assert "* Mes incompleto" in out_es
+    assert "-" in out_es
+
+    # Verify plain-text width <= 80 cols
+    con_plain = Console(file=StringIO(), width=80, force_terminal=False, theme=CUSTOM_THEME)
+    monkeypatch.setattr(summary_view, "console", con_plain)
+    summary_view.render_monthly_consumption_yoy_table(cons_hist, lang="en")
+    summary_view.render_monthly_generation_yoy_table(
+        GenerationHistoryData(
+            years=[2025, 2026],
+            by_year={2025: y2025, 2026: y2026},
+            solar_hours_demand_by_month=[None] * 12,
+        ),
+        lang="es",
+    )
+    plain_text = con_plain.file.getvalue()  # type: ignore[attr-defined]
+    assert max(len(line) for line in plain_text.splitlines()) <= 80
+
+
+def test_render_export_success_one_per_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify render_export_success prints one bullet per line cleanly within 80 columns."""
+    from io import StringIO
+
+    from rich.console import Console
+
+    from src.presentation.console import CUSTOM_THEME
+    from src.presentation.views import common as common_view
+
+    buf = StringIO()
+    con = Console(file=buf, width=80, force_terminal=False, theme=CUSTOM_THEME)
+    monkeypatch.setattr(common_view, "console", con)
+
+    paths = [
+        tmp_path / "20261212_120000_esd_monthly_shares.csv",
+        tmp_path / "20261212_120000_esd_interactive_report.html",
+    ]
+    common_view.render_export_success(paths, lang="en")
+    out = buf.getvalue()
+    assert "Generated files" in out
+    assert "• 20261212_120000_esd_monthly_shares.csv" in out
+    assert "• 20261212_120000_esd_interactive_report.html" in out
+    assert max(len(line) for line in out.splitlines()) <= 80

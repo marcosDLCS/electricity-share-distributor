@@ -226,27 +226,27 @@ def render_export_success(
     lang: str | None = None,
     extra_note: str | None = None,
 ) -> None:
-    """Render a compact 1-2 line export footer listing generated deliverables."""
+    """Render a clean one-per-line list of generated deliverable files."""
     if not exported_paths and not extra_note:
         return
 
     label = t("export_footer_label", lang=lang)
-    parts: list[str] = []
-    if len(exported_paths) == 1:
-        parts.append(f"[dimmed]{exported_paths[0]}[/dimmed]")
-    elif exported_paths:
-        parent_dirs = {p.parent for p in exported_paths}
-        if len(parent_dirs) == 1:
-            parent = exported_paths[0].parent
-            names = ", ".join(p.name for p in exported_paths)
-            parts.append(f"[table.header]{parent}[/table.header]: [dimmed]{names}[/dimmed]")
-        else:
-            parts.append(f"[dimmed]{' · '.join(str(p) for p in exported_paths)}[/dimmed]")
+    parent_dirs = {p.parent for p in exported_paths} if exported_paths else set()
+    if len(parent_dirs) == 1:
+        parent = exported_paths[0].parent
+        console.print(
+            f"[success]✔[/success] [value.strong]{label}[/value.strong] [dimmed]({parent})[/dimmed]:"
+        )
+        for p in exported_paths:
+            console.print(f"  [dimmed]•[/dimmed] [value]{p.name}[/value]")
+    else:
+        console.print(f"[success]✔[/success] [value.strong]{label}[/value.strong]:")
+        for p in exported_paths:
+            console.print(f"  [dimmed]•[/dimmed] [value]{p}[/value]")
 
     if extra_note:
-        parts.append(f"[dimmed]{extra_note}[/dimmed]")
-
-    console.print(f"[success]✔[/success] {label}: {' · '.join(parts)}\n")
+        console.print(f"  [dimmed]{extra_note}[/dimmed]")
+    console.print()
 
 
 def render_config_view(cfg: AppConfig, lang: str | None = None) -> None:

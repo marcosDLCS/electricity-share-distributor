@@ -240,8 +240,11 @@ def calculate_command(
     with _cli_error_boundary():
         from src.optimization import OptimizationStrategy
         from src.presentation.views.matrix import render_coefficients_matrix_table
-        from src.presentation.views.summary import render_community_summary
-        from src.presentation.views.trajectory import render_monthly_trajectory_table
+        from src.presentation.views.summary import (
+            render_community_summary,
+            render_monthly_consumption_yoy_table,
+            render_monthly_generation_yoy_table,
+        )
         from src.services.calculation_service import CalculationRequest, CalculationService
 
         ctx = _resolve_workspace_context(check_initialized=True)
@@ -292,9 +295,19 @@ def calculate_command(
         opt_result = calc_result.opt_result
         assert opt_result is not None
         render_community_summary(
-            calc_result.metadata, opt_result.total_summary, lang=ctx.lang, opt_result=opt_result
+            calc_result.metadata,
+            opt_result.total_summary,
+            lang=ctx.lang,
+            opt_result=opt_result,
+            story_context=calc_result.story_context,
         )
-        render_monthly_trajectory_table(opt_result, lang=ctx.lang)
+        if calc_result.story_context is not None:
+            render_monthly_consumption_yoy_table(
+                calc_result.story_context.consumption_history, lang=ctx.lang
+            )
+            render_monthly_generation_yoy_table(
+                calc_result.story_context.generation_history, lang=ctx.lang
+            )
         render_coefficients_matrix_table(opt_result, lang=ctx.lang, precision=ctx.precision)
 
         if calc_result.exported_paths:

@@ -153,11 +153,23 @@ def test_cli_calculate_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
     result = runner.invoke(app, ["calculate"])
     assert result.exit_code == 0
-    assert "COLLECTIVE SELF-CONSUMPTION COMMUNITY SUMMARY" in result.output
-    assert "Fortnight Share" in result.output
-    assert "Month-by-Month Community Energy Trajectory" in result.output
-    assert "Distribution Share" in result.output
-    assert "CUPS" in result.output
+    out = result.output
+    assert "COLLECTIVE SELF-CONSUMPTION COMMUNITY SUMMARY" in out
+    assert "Fortnight Share" not in out
+    assert "Month-by-Month Community Energy Trajectory" not in out
+    assert "Monthly Community Consumption (kWh)" in out
+    assert "Monthly PV Generation (kWh)" in out
+    assert "Distribution Share" in out
+    assert "Generated files" in out
+    assert "• " in out
+    assert "CUPS" in out
+
+    idx_overview = out.index("COLLECTIVE SELF-CONSUMPTION COMMUNITY SUMMARY")
+    idx_cons = out.index("Monthly Community Consumption (kWh)")
+    idx_gen = out.index("Monthly PV Generation (kWh)")
+    idx_shares = out.index("Distribution Share")
+    idx_files = out.index("Generated files")
+    assert idx_overview < idx_cons < idx_gen < idx_shares < idx_files
 
     csv_files = list(out_dir.glob("*.csv"))
     html_files = list(out_dir.glob("*.html"))
@@ -325,11 +337,24 @@ def test_cli_calculate_spanish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
     result = runner.invoke(app, ["calculate"])
     assert result.exit_code == 0
-    assert "RESUMEN DE LA COMUNIDAD DE AUTOCONSUMO COLECTIVO" in result.output
-    assert "Reparto Quincenal" in result.output
-    assert "Trayectoria Energética Mensual" in result.output
-    assert "Comparativa de Eficiencia según Estrategia de Reparto" not in result.output
-    assert "Propuesta de Coeficientes Mensuales" not in result.output
+    out = result.output
+    assert "RESUMEN DE LA COMUNIDAD DE AUTOCONSUMO COLECTIVO" in out
+    assert "Reparto Quincenal" not in out
+    assert "Trayectoria Energética Mensual" not in out
+    assert "Consumo Mensual Comunitario (kWh)" in out
+    assert "Generación Solar Mensual (kWh)" in out
+    assert "Matriz Sugerida de Coeficientes" in out
+    assert "Archivos generados" in out
+    assert "• " in out
+    assert "Comparativa de Eficiencia según Estrategia de Reparto" not in out
+    assert "Propuesta de Coeficientes Mensuales" not in out
+
+    idx_overview = out.index("RESUMEN DE LA COMUNIDAD DE AUTOCONSUMO COLECTIVO")
+    idx_cons = out.index("Consumo Mensual Comunitario (kWh)")
+    idx_gen = out.index("Generación Solar Mensual (kWh)")
+    idx_shares = out.index("Matriz Sugerida de Coeficientes")
+    idx_files = out.index("Archivos generados")
+    assert idx_overview < idx_cons < idx_gen < idx_shares < idx_files
 
 
 def test_cli_doctor_spanish() -> None:

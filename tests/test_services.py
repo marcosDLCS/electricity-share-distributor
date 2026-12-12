@@ -78,6 +78,7 @@ def test_calculation_service_execution(tmp_path: Path) -> None:
     )
     res = CalculationService.execute(req)
     assert res.opt_result is not None
+    assert res.story_context is not None
     assert res.opt_result.baselines == {}
     assert res.metadata.cups_count > 0
     assert len(res.exported_paths) > 0
