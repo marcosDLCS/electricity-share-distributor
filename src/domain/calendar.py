@@ -5,9 +5,72 @@ from __future__ import annotations
 import calendar
 from typing import Final
 
+import numpy as np
 import pandas as pd
 
 COMPLETENESS_THRESHOLD: Final[float] = 0.90
+
+_DAYS_IN_MONTH_NON_LEAP: Final[np.ndarray] = np.array(
+    [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
+    dtype=int,
+)
+
+
+def _days_in_month_array(years: np.ndarray, months: np.ndarray) -> np.ndarray:
+    """Compute vectorized calendar days per (year, month) pair."""
+    days = _DAYS_IN_MONTH_NON_LEAP[months].copy()
+    is_leap = (years % 4 == 0) & ((years % 100 != 0) | (years % 400 == 0))
+    days[(months == 2) & is_leap] = 29
+    return days
+
+
+def classify_months_vectorized(
+    years: np.ndarray,
+    months: np.ndarray,
+    unique_days: np.ndarray,
+    min_days: np.ndarray,
+    max_days: np.ndarray,
+    unique_hours: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Vectorized 90% month completeness classification matching classify_month_status."""
+    days_in_m = _days_in_month_array(years, months)
+    expected_hours = days_in_m * 24
+    complete = (
+        (unique_days > 0)
+        & (unique_hours > 0)
+        & (min_days <= 2)
+        & (max_days >= days_in_m - 1)
+        & (unique_days >= (days_in_m * COMPLETENESS_THRESHOLD).astype(int))
+        & (unique_hours >= (expected_hours * COMPLETENESS_THRESHOLD).astype(int))
+    )
+    return complete, days_in_m
+
+
+def classify_fortnights_vectorized(
+    years: np.ndarray,
+    months: np.ndarray,
+    fortnights: np.ndarray,
+    unique_days: np.ndarray,
+    min_days: np.ndarray,
+    max_days: np.ndarray,
+    unique_hours: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Vectorized 90% fortnight completeness classification matching classify_fortnight_status."""
+    days_in_m = _days_in_month_array(years, months)
+    is_fn1 = fortnights == 1
+    expected_start = np.where(is_fn1, 1, 16)
+    expected_end = np.where(is_fn1, 15, days_in_m)
+    days_in_fn = np.where(is_fn1, 15, days_in_m - 15)
+    expected_hours = days_in_fn * 24
+    complete = (
+        (unique_days > 0)
+        & (unique_hours > 0)
+        & (min_days <= expected_start + 1)
+        & (max_days >= expected_end - 1)
+        & (unique_days >= (days_in_fn * COMPLETENESS_THRESHOLD).astype(int))
+        & (unique_hours >= (expected_hours * COMPLETENESS_THRESHOLD).astype(int))
+    )
+    return complete, days_in_fn
 
 
 def classify_month_status(

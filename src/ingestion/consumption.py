@@ -338,6 +338,10 @@ class DatadisConsumptionLoader:
                 sep=delim,
                 encoding=enc,
                 dtype=str,
+                usecols=lambda c: (
+                    CONSUMPTION_COLUMN_ALIASES.get(_clean_header(str(c)).lower())
+                    in REQUIRED_CONSUMPTION_COLUMNS
+                ),
             )
         except Exception as err:
             raise ParseError(f"Failed to parse CSV file {file_path.name}: {err}") from err
@@ -361,76 +365,85 @@ class DatadisConsumptionLoader:
         hora_col = canonical_map["hora"]
         consumo_col = canonical_map["consumo_kWh"]
 
-        clean_df = pd.DataFrame(
-            {
-                "cups": df[cups_col].astype(str).str.strip().str.strip('"'),
-                "fecha": df[fecha_col].astype(str).str.strip().str.strip('"'),
-                "hora": df[hora_col].astype(str).str.strip().str.strip('"'),
-                "consumo_raw": df[consumo_col],
-            }
+        # Factorize cups, fecha, and hora so stripping/normalization runs only on unique values
+        cups_codes, uniq_cups = pd.factorize(df[cups_col], sort=False)
+        uniq_cups_clean = (
+            pd.Series(uniq_cups, dtype="string").str.strip().str.strip('"').to_numpy(dtype=object)
         )
+        cups_vals = np.where(cups_codes >= 0, uniq_cups_clean[np.maximum(cups_codes, 0)], "nan")
 
-        # Parse numeric consumption (handling decimal comma, dot, quotes, and spaces) without zero-filling
-        clean_df["consumption_kwh"] = clean_numeric_series(clean_df["consumo_raw"])
-
-        # Normalize unique fecha strings once instead of running 3 regexes over all rows
-        fecha_codes, uniq_fecha = pd.factorize(clean_df["fecha"], sort=False)
+        fecha_codes, uniq_fecha = pd.factorize(df[fecha_col], sort=False)
         norm_uniq_fecha = (
             pd.Series(uniq_fecha, dtype="string")
             .str.strip()
+            .str.strip('"')
             .str.replace(r"^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$", r"\3-\2-\1", regex=True)
             .str.replace("/", "-", regex=False)
             .str.replace(r"^(\d{4})-(\d{1})-(\d{1,2})$", r"\1-0\2-\3", regex=True)
             .str.replace(r"^(\d{4})-(\d{2})-(\d{1})$", r"\1-\2-0\3", regex=True)
             .to_numpy(dtype=object)
         )
-        norm_date = pd.Series(
-            np.where(fecha_codes >= 0, norm_uniq_fecha[np.maximum(fecha_codes, 0)], ""),
-            index=clean_df.index,
-            dtype=object,
-        )
-        clean_df["fecha"] = norm_date
+        norm_date = np.where(fecha_codes >= 0, norm_uniq_fecha[np.maximum(fecha_codes, 0)], "")
 
-        # Factorize unique hora strings for fast hour extraction
-        hora_codes, uniq_hora = pd.factorize(clean_df["hora"], sort=False)
+        hora_codes, uniq_hora = pd.factorize(df[hora_col], sort=False)
         uniq_h_num = pd.to_numeric(
-            pd.Series(uniq_hora, dtype="string").str.split(":").str[0],
+            pd.Series(uniq_hora, dtype="string").str.strip().str.strip('"').str.split(":").str[0],
             errors="coerce",
         ).to_numpy(dtype=float)
-        h_series = pd.Series(
-            np.where(hora_codes >= 0, uniq_h_num[np.maximum(hora_codes, 0)], np.nan),
-            index=clean_df.index,
-        )
+        h_arr = np.where(hora_codes >= 0, uniq_h_num[np.maximum(hora_codes, 0)], np.nan)
 
-        group_cols = ["cups", "fecha"] if clean_df["cups"].nunique() > 1 else "fecha"
-        idx_series = clean_df.groupby(group_cols, sort=False).cumcount()
-        group_len = clean_df.groupby(group_cols, sort=False)["fecha"].transform("size")
+        multi_cups = len(uniq_cups_clean) > 1
+        if not multi_cups and (fecha_codes >= 0).all():
+            group_len = np.bincount(fecha_codes)[fecha_codes]
+        else:
+            work_grp = pd.DataFrame({"cups": cups_vals, "fecha": norm_date})
+            group_cols = ["cups", "fecha"] if multi_cups else "fecha"
+            group_len = (
+                work_grp.groupby(group_cols, sort=False)["fecha"].transform("size").to_numpy()
+            )
 
-        # Fallback for unparseable hora strings matches idx + 1
-        h_series = h_series.fillna(idx_series + 1).astype(int)
+        has_25h = bool((group_len == 25).any())
+        has_nan_h = bool(np.isnan(h_arr).any())
+        if has_25h or has_nan_h:
+            work_grp = pd.DataFrame({"cups": cups_vals, "fecha": norm_date})
+            group_cols = ["cups", "fecha"] if multi_cups else "fecha"
+            idx_arr = work_grp.groupby(group_cols, sort=False).cumcount().to_numpy()
+            if has_nan_h:
+                h_arr = np.where(np.isnan(h_arr), idx_arr + 1, h_arr)
+        else:
+            idx_arr = np.zeros(len(df), dtype=int)
 
-        # Determine interval start hour based on DST transition rules
-        # Case 1: 25-hour autumn DST transition (sequential intervals with duplicate hour 02:00)
-        autumn_mask = group_len == 25
-        h_autumn = np.where(idx_series <= 2, idx_series, idx_series - 1)
+        h_int = h_arr.astype(int)
+        h_standard = np.clip(h_int - 1, 0, 23)
+        if has_25h:
+            autumn_mask = group_len == 25
+            h_autumn = np.where(idx_arr <= 2, idx_arr, idx_arr - 1)
+        else:
+            autumn_mask = False
+            h_autumn = h_standard
 
-        # Case 2: 23-hour spring DST transition (hour 02:00 skipped, 03:00 -> 01:00)
-        spring_mask = group_len == 23
-        h_spring = np.where(h_series == 3, 1, np.clip(h_series - 1, 0, 23))
-
-        # Case 3: Standard 24h day: 01:00 -> 00:00, 24:00 -> 23:00
-        h_standard = np.clip(h_series - 1, 0, 23)
+        if bool((group_len == 23).any()):
+            spring_mask = group_len == 23
+            h_spring = np.where(h_int == 3, 1, h_standard)
+        else:
+            spring_mask = False
+            h_spring = h_standard
 
         h_start = np.where(
             autumn_mask,
             h_autumn,
             np.where(spring_mask, h_spring, h_standard),
         )
-
         h_lookup = np.array([f" {h:02d}:00:00" for h in range(24)], dtype=object)
-        h_suffix = h_lookup[np.clip(np.asarray(h_start, dtype=int), 0, 23)]
-        clean_df["timestamp"] = clean_df["fecha"].astype(str) + h_suffix
-        return clean_df[["cups", "timestamp", "consumption_kwh"]]
+        h_suffix = h_lookup[np.clip(h_start, 0, 23)]
+
+        return pd.DataFrame(
+            {
+                "cups": cups_vals,
+                "timestamp": np.char.add(norm_date.astype(str), h_suffix.astype(str)),
+                "consumption_kwh": clean_numeric_series(df[consumo_col]),
+            }
+        )
 
     @staticmethod
     def consolidate_autumn_dst(df: pd.DataFrame) -> pd.DataFrame:
@@ -439,7 +452,11 @@ class DatadisConsumptionLoader:
             return df
 
         ts_str = df["timestamp"].astype(str)
-        is_oct_02 = ts_str.str.slice(5, 7).eq("10") & ts_str.str.endswith(" 02:00:00")
+        h02_mask = ts_str.str.endswith(" 02:00:00")
+        if not bool(h02_mask.any()):
+            return df
+        is_oct_02 = pd.Series(False, index=df.index)
+        is_oct_02.loc[h02_mask] = ts_str.loc[h02_mask].str.slice(5, 7).eq("10")
         if not bool(is_oct_02.any()):
             return df
 
@@ -489,17 +506,20 @@ class DatadisConsumptionLoader:
         consolidated = [DatadisConsumptionLoader.consolidate_autumn_dst(df) for df in dfs]
         combined = pd.concat(consolidated, ignore_index=True)
         if not combined.empty:
-            combined["_has_val"] = combined["consumption_kwh"].notna().astype(int)
-            combined["_row_order"] = range(len(combined))
-            combined = (
-                combined.sort_values(
-                    by=["cups", "timestamp", "_has_val", "_row_order"],
-                    kind="mergesort",
+            if bool(combined.duplicated(subset=["cups", "timestamp"]).any()):
+                combined["_has_val"] = combined["consumption_kwh"].notna().astype(int)
+                combined["_row_order"] = range(len(combined))
+                combined = (
+                    combined.sort_values(
+                        by=["cups", "timestamp", "_has_val", "_row_order"],
+                        kind="mergesort",
+                    )
+                    .drop_duplicates(subset=["cups", "timestamp"], keep="last")
+                    .drop(columns=["_has_val", "_row_order"])
+                    .reset_index(drop=True)
                 )
-                .drop_duplicates(subset=["cups", "timestamp"], keep="last")
-                .drop(columns=["_has_val", "_row_order"])
-            )
-        combined = combined.sort_values(by=["cups", "timestamp"]).reset_index(drop=True)
+            else:
+                combined = combined.sort_values(by=["cups", "timestamp"]).reset_index(drop=True)
         if year is not None:
             combined = combined[combined["timestamp"].str.startswith(f"{year:04d}-")].reset_index(
                 drop=True

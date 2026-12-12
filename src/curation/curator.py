@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Final
 
@@ -20,14 +21,14 @@ from src.config import (
     resolve_cups_config_path,
 )
 from src.curation.models import (
+    ESD_COLUMNS,
     ConsumptionDataset,
-    CuratedCupsReading,
     CuratedDataset,
     CuratedHourRecord,
     CuratedSummary,
     CurationError,
     GenerationDataset,
-    GenerationRecord,
+    _add_calendar_columns,
 )
 from src.domain.exceptions import EsdError
 from src.domain.models import SupplyPoint
@@ -54,25 +55,50 @@ from src.ingestion.weather import (
 MANIFEST_FILENAME: Final[str] = ".esd_manifest.json"
 CURATED_SCHEMA_VERSION: Final[int] = 4
 
+_ALIGNED_LOAD_COLUMNS: Final[frozenset[str]] = frozenset(
+    {
+        "timestamp",
+        "cups_id",
+        "use",
+        "consumption",
+        "generation",
+        "community_demand",
+        "self_consumption",
+        "exported_energy",
+        "imported_energy",
+        "temperature",
+        "cloud_cover",
+        "weather_code",
+        "is_day",
+        "primary",
+    }
+)
 
-def _parse_nullable_bool_value(val: object) -> bool | None:
-    """Parse a scalar value into True, False, or None."""
-    if val is None or pd.isna(val):
-        return None
-    if isinstance(val, (bool, np.bool_)):
-        return bool(val)
-    text = str(val).strip().lower()
-    if text in ("true", "1", "1.0", "yes"):
-        return True
-    if text in ("false", "0", "0.0", "no"):
-        return False
-    return None
+_BOOL_STRING_MAP: Final[dict[str, bool]] = {
+    "true": True,
+    "1": True,
+    "1.0": True,
+    "yes": True,
+    "false": False,
+    "0": False,
+    "0.0": False,
+    "no": False,
+}
 
 
 def _parse_nullable_bool_series(series: pd.Series) -> pd.Series:
     """Parse a Series of bool/int/str values into nullable pandas boolean dtype."""
-    parsed = [_parse_nullable_bool_value(v) for v in series.tolist()]
-    return pd.Series(pd.array(parsed, dtype="boolean"), index=series.index)
+    if pd.api.types.is_bool_dtype(series) or str(series.dtype) == "boolean":
+        return series.astype("boolean")
+    if pd.api.types.is_numeric_dtype(series):
+        out = pd.Series(pd.NA, index=series.index, dtype="boolean")
+        valid = series.notna()
+        out.loc[valid & (series == 1)] = True
+        out.loc[valid & (series == 0)] = False
+        return out
+    cleaned = series.astype("string").str.strip().str.lower()
+    mapped = cleaned.map(_BOOL_STRING_MAP)
+    return pd.Series(pd.array(mapped.tolist(), dtype="boolean"), index=series.index)
 
 
 def read_curated_csv(
@@ -80,6 +106,7 @@ def read_curated_csv(
     delimiter: str | None = None,
     dtype: dict[str, object] | None = None,
     dataset_label: str = "curated",
+    usecols: Sequence[str] | Callable[[str], bool] | None = None,
 ) -> pd.DataFrame:
     """Read a curated CSV file with delimiter/decimal sniffing and CurationError wrapping."""
     sep = delimiter or sniff_csv_delimiter(path, encoding="utf-8", default=",")
@@ -90,6 +117,7 @@ def read_curated_csv(
             sep=sep,
             decimal=decimal_char,
             dtype=dtype,
+            usecols=usecols,
         )
     except Exception as err:
         raise CurationError(f"Failed to read {dataset_label} CSV '{path}': {err}") from err
@@ -101,6 +129,7 @@ def dataframe_to_aligned_dataset(
     month: int | None = None,
     primary_cups: str | None = None,
     cups_config_path: Path | str | None = None,
+    cups_configs: dict[str, SupplyPoint] | None = None,
 ) -> AlignedDataset:
     """Convert a curated ESD DataFrame into an AlignedDataset for calculation.
 
@@ -140,8 +169,8 @@ def dataframe_to_aligned_dataset(
             df_clean[num_col] = clean_numeric_series(df_clean[num_col])
 
     # Filter to CUPS present in cups.json if configured and non-empty
-    cups_cfg: dict[str, SupplyPoint] = {}
-    if cups_config_path is not None:
+    cups_cfg: dict[str, SupplyPoint] = dict(cups_configs) if cups_configs is not None else {}
+    if not cups_cfg and cups_config_path is not None:
         try:
             cups_cfg = DataCurator(cups_config_path=cups_config_path).load_cups_config()
         except Exception:
@@ -291,6 +320,7 @@ class DataCurator:
         self.weather_dir = Path(weather_dir)
         self._last_curated_dataset: CuratedDataset | None = None
         self._last_curated_df: pd.DataFrame | None = None
+        self._last_aligned_dataset: AlignedDataset | None = None
         self._last_consumption_df: pd.DataFrame | None = None
         self._last_generation_df: pd.DataFrame | None = None
 
@@ -385,6 +415,32 @@ class DataCurator:
             raise CurationError(f"Generation aggregation failed: {err}") from err
 
     @classmethod
+    def _export_dataset_files(
+        cls,
+        dataset: GenerationDataset | ConsumptionDataset | CuratedDataset,
+        curated_dir: Path | str,
+        base_name: str,
+        delimiter: str = ";",
+        export_excel: bool = True,
+        df: pd.DataFrame | None = None,
+    ) -> tuple[Path, Path]:
+        """Export a canonical dataset to CSV and optional sibling styled Excel (.xlsx)."""
+        from src.presentation.export import ReportExporter
+
+        exporter = ReportExporter(
+            output_dir=curated_dir,
+            delimiter=delimiter,
+            decimal_char="," if delimiter == ";" else ".",
+        )
+        return exporter.export_dataset(
+            dataset=dataset,
+            curated_dir=curated_dir,
+            base_name=base_name,
+            export_excel=export_excel,
+            df=df,
+        )
+
+    @classmethod
     def export_generation(
         cls,
         dataset: GenerationDataset,
@@ -395,30 +451,14 @@ class DataCurator:
         df: pd.DataFrame | None = None,
     ) -> tuple[Path, Path]:
         """Export canonical GenerationDataset to CSV and optionally styled Excel (.xlsx) in curated_dir."""
-        from src.presentation.export import ReportExporter
-
-        exporter = ReportExporter(
-            output_dir=curated_dir,
-            delimiter=delimiter,
-            decimal_char="," if delimiter == ";" else ".",
-        )
-        gen_df = df if df is not None else dataset.to_dataframe()
-        csv_path = exporter.export_generation_dataset(
+        return cls._export_dataset_files(
             dataset=dataset,
             curated_dir=curated_dir,
             base_name=base_name,
-            df=gen_df,
+            delimiter=delimiter,
+            export_excel=export_excel,
+            df=df,
         )
-        if export_excel:
-            excel_path = exporter.export_generation_excel(
-                dataset=dataset,
-                curated_dir=curated_dir,
-                base_name=base_name,
-                df=gen_df,
-            )
-        else:
-            excel_path = Path(curated_dir) / f"{base_name}.xlsx"
-        return csv_path, excel_path
 
     @classmethod
     def load_generation_dataset(
@@ -494,30 +534,14 @@ class DataCurator:
         df: pd.DataFrame | None = None,
     ) -> tuple[Path, Path]:
         """Export canonical ConsumptionDataset to CSV and optionally styled Excel (.xlsx) in curated_dir."""
-        from src.presentation.export import ReportExporter
-
-        exporter = ReportExporter(
-            output_dir=curated_dir,
-            delimiter=delimiter,
-            decimal_char="," if delimiter == ";" else ".",
-        )
-        cons_df = df if df is not None else dataset.to_dataframe()
-        csv_path = exporter.export_consumption_dataset(
+        return cls._export_dataset_files(
             dataset=dataset,
             curated_dir=curated_dir,
             base_name=base_name,
-            df=cons_df,
+            delimiter=delimiter,
+            export_excel=export_excel,
+            df=df,
         )
-        if export_excel:
-            excel_path = exporter.export_consumption_excel(
-                dataset=dataset,
-                curated_dir=curated_dir,
-                base_name=base_name,
-                df=cons_df,
-            )
-        else:
-            excel_path = Path(curated_dir) / f"{base_name}.xlsx"
-        return csv_path, excel_path
 
     @classmethod
     def load_consumption_dataset(
@@ -603,35 +627,37 @@ class DataCurator:
                 else self.aggregate_consumption(cups_configs=cups_configs)
             )
 
+            gen_df = gen_ds.to_dataframe(copy=False)
+            cons_df = cons_ds.to_dataframe(copy=False)
+
             allowed_cups = set(cups_configs.keys()) if cups_configs else None
-            filtered_records = (
-                [r for r in cons_ds.records if str(r.cups_id).strip() in allowed_cups]
-                if allowed_cups is not None
-                else cons_ds.records
-            )
-            if allowed_cups is not None and not filtered_records:
+            if allowed_cups is not None and not cons_df.empty:
+                cons_cups_clean = cons_df["cups_id"].astype(str).str.strip()
+                cons_filtered = cons_df.loc[cons_cups_clean.isin(allowed_cups)]
+            else:
+                cons_filtered = cons_df
+
+            if allowed_cups is not None and cons_filtered.empty:
                 raise CurationError(
                     "No consumption records found matching the CUPS defined in cups.json."
                 )
 
             c_df = pd.DataFrame(
                 {
-                    "cups": [r.cups_id for r in filtered_records],
-                    "timestamp": [r.timestamp for r in filtered_records],
-                    "consumption_kwh": [
-                        float(r.consumption) if r.consumption is not None else float("nan")
-                        for r in filtered_records
-                    ],
+                    "cups": cons_filtered["cups_id"].astype(str).to_numpy(),
+                    "timestamp": cons_filtered["timestamp"].astype(str).to_numpy(),
+                    "consumption_kwh": pd.to_numeric(
+                        cons_filtered["consumption"], errors="coerce"
+                    ).to_numpy(dtype=float),
                 },
                 columns=["cups", "timestamp", "consumption_kwh"],
             )
             g_df = pd.DataFrame(
                 {
-                    "timestamp": [r.timestamp for r in gen_ds.records],
-                    "generation_kwh": [
-                        float(r.generation) if r.generation is not None else float("nan")
-                        for r in gen_ds.records
-                    ],
+                    "timestamp": gen_df["timestamp"].astype(str).to_numpy(),
+                    "generation_kwh": pd.to_numeric(gen_df["generation"], errors="coerce").to_numpy(
+                        dtype=float
+                    ),
                 },
                 columns=["timestamp", "generation_kwh"],
             )
@@ -653,71 +679,6 @@ class DataCurator:
             None,
         )
 
-        # Index canonical GenerationRecord by timestamp for O(1) lookup
-        gen_record_map: dict[str, GenerationRecord] = {r.timestamp: r for r in gen_ds.records}
-
-        # Determine all calendar years present in the aligned dataset
-        years_present = sorted({int(str(ts)[:4]) for ts in aligned.data.index})
-
-        # Resolve cups default location (latitude, longitude)
-        default_coords = self.get_default_location(cups_configs)
-
-        # Build hourly weather lookup: timestamp_str -> (temperature, cloud_cover, weather_code, is_day)
-        weather_map: dict[str, tuple[float | None, int | None, int | None, bool | None]] = {}
-        weather_loader = WeatherLoader(self.weather_dir)
-        weather_downloader = OpenMeteoWeatherDownloader(self.weather_dir)
-
-        for yr in years_present:
-            yr_df: pd.DataFrame | None = None
-            lat = default_coords[0] if default_coords else None
-            lon = default_coords[1] if default_coords else None
-
-            # 1. Try loading existing weather data from disk
-            try:
-                yr_df = weather_loader.load_year(year=yr, latitude=lat, longitude=lon)
-            except Exception:
-                yr_df = None
-
-            # 2. If weather data is not available, execute the weather fetch automatically
-            if yr_df is None and default_coords is not None:
-                try:
-                    _, yr_df, _ = weather_downloader.download_year(
-                        year=yr,
-                        latitude=default_coords[0],
-                        longitude=default_coords[1],
-                    )
-                except Exception:
-                    yr_df = None
-
-            # 3. Map hourly weather readings by standard timestamp string
-            if yr_df is not None and not yr_df.empty:
-                ts_series = pd.to_datetime(yr_df["timestamp"], errors="coerce").dt.strftime(
-                    "%Y-%m-%d %H:%M:%S"
-                )
-                w_codes = (
-                    yr_df["weather_code"]
-                    if "weather_code" in yr_df.columns
-                    else [None] * len(yr_df)
-                )
-                is_days = yr_df["is_day"] if "is_day" in yr_df.columns else [None] * len(yr_df)
-                for ts_fmt, temp, cloud, wcode, is_d in zip(
-                    ts_series,
-                    yr_df["temperature"],
-                    yr_df["cloud_cover"],
-                    w_codes,
-                    is_days,
-                    strict=False,
-                ):
-                    if pd.isna(ts_fmt):
-                        continue
-                    temp_val = float(temp) if pd.notna(temp) else None
-                    cloud_val = round(float(cloud)) if pd.notna(cloud) else None
-                    code_val = (
-                        round(float(wcode)) if wcode is not None and pd.notna(wcode) else None
-                    )
-                    day_val = _parse_nullable_bool_value(is_d)
-                    weather_map[str(ts_fmt)] = (temp_val, cloud_val, code_val, day_val)
-
         # Pre-sort CUPS metadata once so every hour emits CUPS in deterministic alphabetical (use, id) order
         cups_entries = [
             (cid, cups_configs.get(cid, SupplyPoint(cups=cid, use="", primary=False)))
@@ -729,8 +690,7 @@ class DataCurator:
         sorted_cups = [cid for cid, _ in cups_entries]
         sorted_cfgs = [cfg for _, cfg in cups_entries]
 
-        timestamps = aligned.data.index.astype(str).tolist()
-        t_steps = len(timestamps)
+        t_steps = len(aligned.data.index)
         n_cups = len(sorted_cups)
 
         if t_steps == 0:
@@ -751,41 +711,114 @@ class DataCurator:
                 records=[],
                 summary=summary,
                 cups_configs=cups_configs,
+                df=pd.DataFrame(columns=list(ESD_COLUMNS)),
             )
 
+        timestamps = aligned.data.index.astype(str)
         gen_arr = aligned.data["generation_kwh"].to_numpy(dtype=float)
-        hw_cons_list = [
-            float(g_rec.consumption)
-            if (g_rec := gen_record_map.get(ts_str)) is not None and g_rec.consumption is not None
-            else float("nan")
-            for ts_str in timestamps
-        ]
-        hw_sc_list = [
-            float(g_rec.self_consumption)
-            if (g_rec := gen_record_map.get(ts_str)) is not None
-            and g_rec.self_consumption is not None
-            else float("nan")
-            for ts_str in timestamps
-        ]
-        hw_exp_list = [
-            float(g_rec.exported_energy)
-            if (g_rec := gen_record_map.get(ts_str)) is not None
-            and g_rec.exported_energy is not None
-            else float("nan")
-            for ts_str in timestamps
-        ]
-        hw_imp_list = [
-            float(g_rec.imported_energy)
-            if (g_rec := gen_record_map.get(ts_str)) is not None
-            and g_rec.imported_energy is not None
-            else float("nan")
-            for ts_str in timestamps
-        ]
 
-        hw_cons_arr = np.array(hw_cons_list, dtype=float)
-        hw_sc_arr = np.array(hw_sc_list, dtype=float)
-        hw_exp_arr = np.array(hw_exp_list, dtype=float)
-        hw_imp_arr = np.array(hw_imp_list, dtype=float)
+        if not gen_df.empty:
+            gen_reindexed = (
+                gen_df.drop_duplicates(subset=["timestamp"], keep="last")
+                .set_index("timestamp")
+                .reindex(timestamps)
+            )
+            hw_cons_arr = (
+                pd.to_numeric(gen_reindexed["consumption"], errors="coerce").to_numpy(dtype=float)
+                if "consumption" in gen_reindexed.columns
+                else np.full(t_steps, np.nan)
+            )
+            hw_sc_arr = (
+                pd.to_numeric(gen_reindexed["self_consumption"], errors="coerce").to_numpy(
+                    dtype=float
+                )
+                if "self_consumption" in gen_reindexed.columns
+                else np.full(t_steps, np.nan)
+            )
+            hw_exp_arr = (
+                pd.to_numeric(gen_reindexed["exported_energy"], errors="coerce").to_numpy(
+                    dtype=float
+                )
+                if "exported_energy" in gen_reindexed.columns
+                else np.full(t_steps, np.nan)
+            )
+            hw_imp_arr = (
+                pd.to_numeric(gen_reindexed["imported_energy"], errors="coerce").to_numpy(
+                    dtype=float
+                )
+                if "imported_energy" in gen_reindexed.columns
+                else np.full(t_steps, np.nan)
+            )
+        else:
+            hw_cons_arr = np.full(t_steps, np.nan)
+            hw_sc_arr = np.full(t_steps, np.nan)
+            hw_exp_arr = np.full(t_steps, np.nan)
+            hw_imp_arr = np.full(t_steps, np.nan)
+
+        # Vectorized hourly weather lookup aligned to timestamps
+        years_present = sorted({int(str(ts)[:4]) for ts in timestamps})
+        default_coords = self.get_default_location(cups_configs)
+        weather_loader = WeatherLoader(self.weather_dir)
+        weather_downloader = OpenMeteoWeatherDownloader(self.weather_dir)
+        weather_frames: list[pd.DataFrame] = []
+        lat = default_coords[0] if default_coords else None
+        lon = default_coords[1] if default_coords else None
+        for yr in years_present:
+            yr_df: pd.DataFrame | None = None
+            try:
+                yr_df = weather_loader.load_year(year=yr, latitude=lat, longitude=lon)
+            except Exception:
+                yr_df = None
+            if yr_df is None and default_coords is not None:
+                try:
+                    _, yr_df, _ = weather_downloader.download_year(
+                        year=yr,
+                        latitude=default_coords[0],
+                        longitude=default_coords[1],
+                    )
+                except Exception:
+                    yr_df = None
+            if yr_df is not None and not yr_df.empty:
+                weather_frames.append(yr_df)
+
+        if weather_frames:
+            w_all = (
+                weather_frames[0]
+                if len(weather_frames) == 1
+                else pd.concat(weather_frames, ignore_index=True)
+            )
+            w_ts = pd.to_datetime(w_all["timestamp"], errors="coerce").dt.strftime(
+                "%Y-%m-%d %H:%M:%S"
+            )
+            valid_w = w_ts.notna()
+            w_work = w_all.loc[valid_w].copy()
+            w_work["_ts"] = w_ts.loc[valid_w]
+            w_reindexed = (
+                w_work.drop_duplicates(subset=["_ts"], keep="last")
+                .set_index("_ts")
+                .reindex(timestamps)
+            )
+            temp_arr = pd.to_numeric(w_reindexed["temperature"], errors="coerce").to_numpy(
+                dtype=float
+            )
+            cloud_arr = (
+                pd.to_numeric(w_reindexed["cloud_cover"], errors="coerce").round().astype("Int64")
+            )
+            wcode_arr = (
+                pd.to_numeric(w_reindexed["weather_code"], errors="coerce").round().astype("Int64")
+                if "weather_code" in w_reindexed.columns
+                else pd.array([pd.NA] * t_steps, dtype="Int64")
+            )
+            is_day_arr = (
+                _parse_nullable_bool_series(w_reindexed["is_day"])
+                if "is_day" in w_reindexed.columns
+                else pd.Series(pd.array([pd.NA] * t_steps, dtype="boolean"), index=timestamps)
+            )
+        else:
+            temp_arr = np.full(t_steps, np.nan)
+            cloud_arr = pd.array([pd.NA] * t_steps, dtype="Int64")
+            wcode_arr = pd.array([pd.NA] * t_steps, dtype="Int64")
+            is_day_arr = pd.Series(pd.array([pd.NA] * t_steps, dtype="boolean"), index=timestamps)
 
         total_gen_kwh = float(np.nansum(gen_arr))
 
@@ -844,79 +877,133 @@ class DataCurator:
             exp_mat = np.where(is_primary_mask[np.newaxis, :], hw_exp_arr[:, np.newaxis], 0.0)
             imp_mat = np.where(is_primary_mask[np.newaxis, :], hw_imp_arr[:, np.newaxis], 0.0)
 
-            raw_rows = datadis_mat.tolist()
-            cons_rows = final_cons_mat.tolist()
-            rec_rows = reconciled_mat.tolist()
-            sc_rows = self_cons_mat.tolist()
-            exp_rows = exp_mat.tolist()
-            imp_rows = imp_mat.tolist()
-        else:
-            recovered_kwh = 0.0
-            reconciled_hours_count = 0
-            cups_reconciled_counts = {}
-            cups_total_cons = {}
-            hour_cons_sums = np.zeros(t_steps, dtype=float)
-            raw_rows = [[] for _ in range(t_steps)]
-            cons_rows = [[] for _ in range(t_steps)]
-            rec_rows = [[] for _ in range(t_steps)]
-            sc_rows = [[] for _ in range(t_steps)]
-            exp_rows = [[] for _ in range(t_steps)]
-            imp_rows = [[] for _ in range(t_steps)]
+            total_cons_kwh = float(np.nansum(hour_cons_sums))
+            ts_np = timestamps.to_numpy(dtype=object)
+            curated_df = pd.DataFrame(
+                {
+                    "timestamp": np.repeat(ts_np, n_cups),
+                    "cups_id": np.tile(np.array(sorted_cups, dtype=object), t_steps),
+                    "use": np.tile(
+                        np.array([cfg.use for cfg in sorted_cfgs], dtype=object), t_steps
+                    ),
+                    "raw_consumption": datadis_mat.ravel(),
+                    "consumption": final_cons_mat.ravel(),
+                    "reconciled": reconciled_mat.ravel(),
+                    "community_demand": np.repeat(hour_cons_sums, n_cups),
+                    "generation": np.repeat(gen_arr, n_cups),
+                    "self_consumption": self_cons_mat.ravel(),
+                    "exported_energy": exp_mat.ravel(),
+                    "imported_energy": imp_mat.ravel(),
+                    "temperature": np.repeat(temp_arr, n_cups),
+                    "cloud_cover": pd.array(
+                        np.repeat(cloud_arr.to_numpy(dtype=object, na_value=pd.NA), n_cups),
+                        dtype="Int64",
+                    ),
+                    "weather_code": pd.array(
+                        np.repeat(wcode_arr.to_numpy(dtype=object, na_value=pd.NA), n_cups),
+                        dtype="Int64",
+                    ),
+                    "is_day": pd.array(
+                        np.repeat(is_day_arr.to_numpy(dtype=object, na_value=pd.NA), n_cups),
+                        dtype="boolean",
+                    ),
+                }
+            )
+            _add_calendar_columns(curated_df)
+            curated_df = curated_df[list(ESD_COLUMNS)]
 
-        total_cons_kwh = float(np.nansum(hour_cons_sums))
-        gen_rows = gen_arr.tolist()
-        hour_sum_rows = hour_cons_sums.tolist()
-
-        def _opt_energy(val: float) -> float | None:
-            return None if math.isnan(val) else float(val)
-
-        records: list[CuratedHourRecord] = []
-        for idx, ts_str in enumerate(timestamps):
-            cups_readings = [
-                CuratedCupsReading(
-                    id=sorted_cups[c_idx],
-                    use=sorted_cfgs[c_idx].use,
-                    consumption=_opt_energy(cons_rows[idx][c_idx]),
-                    raw_consumption=_opt_energy(raw_rows[idx][c_idx]),
-                    primary=sorted_cfgs[c_idx].primary,
-                    reconciled=bool(rec_rows[idx][c_idx]),
-                    self_consumption=_opt_energy(sc_rows[idx][c_idx]),
-                    exported_energy=_opt_energy(exp_rows[idx][c_idx]),
-                    imported_energy=_opt_energy(imp_rows[idx][c_idx]),
-                )
-                for c_idx in range(n_cups)
+            summary = CuratedSummary(
+                total_hours=t_steps,
+                reconciled_hours_count=reconciled_hours_count,
+                recovered_kwh=recovered_kwh,
+                total_generation_kwh=total_gen_kwh,
+                total_consumption_kwh=total_cons_kwh,
+                start_time=str(timestamps[0]),
+                end_time=str(timestamps[-1]),
+                cups_count=len(aligned.cups_list),
+                primary_cups=primary_cups,
+                cups_reconciled_hours=cups_reconciled_counts,
+                cups_total_consumption=dict(cups_total_cons),
+            )
+            aligned_cups_sorted = sorted(sorted_cups)
+            aligned_df = pd.DataFrame(final_cons_mat, index=timestamps, columns=sorted_cups)[
+                aligned_cups_sorted
             ]
-
-            w_reading = weather_map.get(ts_str)
-            temp_val, cloud_val, code_val, is_day_val = (
-                w_reading if w_reading is not None else (None, None, None, None)
+            aligned_df["generation_kwh"] = gen_arr
+            aligned_df["community_demand"] = hour_cons_sums
+            aligned_df["self_consumption"] = np.nansum(self_cons_mat, axis=1)
+            aligned_df["exported_energy"] = np.nansum(exp_mat, axis=1)
+            aligned_df["imported_energy"] = np.nansum(imp_mat, axis=1)
+            aligned_df["temperature"] = temp_arr
+            aligned_df["cloud_cover"] = pd.to_numeric(cloud_arr, errors="coerce")
+            aligned_df["weather_code"] = pd.array(wcode_arr, dtype="Int64")
+            aligned_df["is_day"] = pd.array(is_day_arr, dtype="boolean")
+            aligned_df = aligned_df.sort_index()
+            cups_uses_map = {cfg.cups: cfg.use for cfg in sorted_cfgs if cfg.use}
+            monthly_groups = {
+                str(ym): grp
+                for ym, grp in aligned_df.groupby(aligned_df.index.astype(str).str.slice(0, 7))
+            }
+            self._last_aligned_dataset = AlignedDataset(
+                data=aligned_df,
+                cups_list=aligned_cups_sorted,
+                metadata=IngestionSummary(
+                    cups_count=len(aligned_cups_sorted),
+                    cups_list=aligned_cups_sorted,
+                    consumption_files_loaded=len(aligned_cups_sorted),
+                    generation_files_loaded=1,
+                    start_time=str(aligned_df.index[0]),
+                    end_time=str(aligned_df.index[-1]),
+                    total_hours=len(aligned_df),
+                    missing_hours_count=int(np.isnan(final_cons_mat).sum()),
+                ),
+                monthly_groups=monthly_groups,
+                cups_uses=cups_uses_map,
+                primary_cups=primary_cups,
+            )
+            return CuratedDataset(
+                summary=summary,
+                cups_configs=cups_configs,
+                df=curated_df,
             )
 
-            records.append(
-                CuratedHourRecord(
-                    timestamp=ts_str,
-                    generation=_opt_energy(gen_rows[idx]),
-                    cups=cups_readings,
-                    total_consumption=_opt_energy(hour_sum_rows[idx]),
-                    temperature=temp_val,
-                    cloud_cover=cloud_val,
-                    weather_code=code_val,
-                    is_day=is_day_val,
-                )
+        hour_cons_sums = np.zeros(t_steps, dtype=float)
+        total_cons_kwh = 0.0
+        records: list[CuratedHourRecord] = [
+            CuratedHourRecord(
+                timestamp=str(ts_str),
+                generation=None if np.isnan(g_v) else float(g_v),
+                cups=[],
+                total_consumption=float(c_v),
+                temperature=None if np.isnan(t_v) else float(t_v),
+                cloud_cover=None if pd.isna(cl_v) else int(cl_v),
+                weather_code=None if pd.isna(wc_v) else int(wc_v),
+                is_day=None if pd.isna(id_v) else bool(id_v),
             )
+            for ts_str, g_v, c_v, t_v, cl_v, wc_v, id_v in zip(
+                timestamps,
+                gen_arr,
+                hour_cons_sums,
+                temp_arr,
+                cloud_arr,
+                wcode_arr,
+                is_day_arr,
+                strict=True,
+            )
+        ]
 
         summary = CuratedSummary(
             total_hours=len(records),
-            reconciled_hours_count=reconciled_hours_count,
-            recovered_kwh=recovered_kwh,
+            reconciled_hours_count=0,
+            recovered_kwh=0.0,
             total_generation_kwh=total_gen_kwh,
             total_consumption_kwh=total_cons_kwh,
             start_time=records[0].timestamp if records else "",
             end_time=records[-1].timestamp if records else "",
             cups_count=len(aligned.cups_list),
             primary_cups=primary_cups,
-            cups_reconciled_hours=cups_reconciled_counts,
-            cups_total_consumption=dict(cups_total_cons),
+            cups_reconciled_hours={},
+            cups_total_consumption={},
         )
 
         return CuratedDataset(
@@ -933,21 +1020,10 @@ class DataCurator:
         base_name: str = "esd",
         df: pd.DataFrame | None = None,
     ) -> Path:
-        """Export master ESD curated dataset to a styled Excel (.xlsx) file.
-
-        Args:
-            dataset: The CuratedDataset to export.
-            curated_dir: Directory where the Excel file should be written.
-            base_name: File basename without extension (defaults to 'esd').
-            df: Optional pre-built DataFrame to avoid recomputing to_dataframe().
-
-        Returns:
-            Path to the generated Excel file.
-        """
+        """Export master ESD curated dataset to a styled Excel (.xlsx) file."""
         from src.presentation.export import ReportExporter
 
-        exporter = ReportExporter(output_dir=curated_dir)
-        return exporter.export_curated_excel(
+        return ReportExporter(output_dir=curated_dir).export_curated_excel(
             dataset=dataset,
             curated_dir=curated_dir,
             base_name=base_name,
@@ -964,40 +1040,15 @@ class DataCurator:
         export_excel: bool = True,
         df: pd.DataFrame | None = None,
     ) -> Path:
-        """Export master ESD curated dataset to a clean CSV file and optional sibling styled Excel (.xlsx) file.
-
-        Args:
-            dataset: The CuratedDataset to export.
-            curated_dir: Directory where the CSV and Excel files should be written.
-            base_name: File basename without extension (defaults to 'esd').
-            delimiter: CSV delimiter character (defaults to ';').
-            export_excel: Whether to also generate the sibling styled Excel workbook.
-            df: Optional pre-built DataFrame to avoid recomputing to_dataframe().
-
-        Returns:
-            Path to the generated CSV file.
-        """
-        from src.presentation.export import ReportExporter
-
-        exporter = ReportExporter(
-            output_dir=curated_dir,
-            delimiter=delimiter,
-            decimal_char="," if delimiter == ";" else ".",
-        )
-        curated_df = df if df is not None else dataset.to_dataframe()
-        csv_file = exporter.export_curated_dataset(
+        """Export master ESD curated dataset to a clean CSV file and optional sibling styled Excel (.xlsx) file."""
+        csv_file, _ = cls._export_dataset_files(
             dataset=dataset,
             curated_dir=curated_dir,
             base_name=base_name,
-            df=curated_df,
+            delimiter=delimiter,
+            export_excel=export_excel,
+            df=df,
         )
-        if export_excel:
-            cls.export_excel(
-                dataset=dataset,
-                curated_dir=curated_dir,
-                base_name=base_name,
-                df=curated_df,
-            )
         return csv_file
 
     @staticmethod
@@ -1107,6 +1158,7 @@ class DataCurator:
         """
         self._last_curated_dataset = None
         self._last_curated_df = None
+        self._last_aligned_dataset = None
         self._last_consumption_df = None
         self._last_generation_df = None
 
@@ -1158,42 +1210,50 @@ class DataCurator:
                 pass
 
         gen_dataset = self.aggregate_generation()
-        gen_df = gen_dataset.to_dataframe()
+        gen_df = gen_dataset.to_dataframe(copy=False)
         self._last_generation_df = gen_df
-        self.export_generation(
-            gen_dataset,
-            curated_dir=target_dir,
-            delimiter=delimiter,
-            export_excel=export_excel,
-            df=gen_df,
-        )
 
         cons_dataset = self.aggregate_consumption(cups_configs=cups_configs)
-        cons_df = cons_dataset.to_dataframe()
+        cons_df = cons_dataset.to_dataframe(copy=False)
         self._last_consumption_df = cons_df
-        self.export_consumption(
-            cons_dataset,
-            curated_dir=target_dir,
-            delimiter=delimiter,
-            export_excel=export_excel,
-            df=cons_df,
-        )
 
         dataset = self.curate(
             generation_dataset=gen_dataset,
             consumption_dataset=cons_dataset,
         )
-        curated_df = dataset.to_dataframe()
+        curated_df = dataset.to_dataframe(copy=False)
         self._last_curated_dataset = dataset
         self._last_curated_df = curated_df
-        out_csv = self.export_csv(
-            dataset,
-            curated_dir=target_dir,
-            base_name=base_name,
-            delimiter=delimiter,
-            export_excel=export_excel,
-            df=curated_df,
-        )
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            fut_gen = pool.submit(
+                self.export_generation,
+                gen_dataset,
+                curated_dir=target_dir,
+                delimiter=delimiter,
+                export_excel=export_excel,
+                df=gen_df,
+            )
+            fut_cons = pool.submit(
+                self.export_consumption,
+                cons_dataset,
+                curated_dir=target_dir,
+                delimiter=delimiter,
+                export_excel=export_excel,
+                df=cons_df,
+            )
+            fut_esd = pool.submit(
+                self.export_csv,
+                dataset,
+                curated_dir=target_dir,
+                base_name=base_name,
+                delimiter=delimiter,
+                export_excel=export_excel,
+                df=curated_df,
+            )
+            fut_gen.result()
+            fut_cons.result()
+            out_csv = fut_esd.result()
         try:
             fresh_manifest = self._build_manifest(
                 base_name=base_name,
@@ -1214,6 +1274,7 @@ class DataCurator:
         month: int | None = None,
         delimiter: str | None = None,
         cups_config_path: Path | str | None = None,
+        cups_configs: dict[str, SupplyPoint] | None = None,
     ) -> AlignedDataset:
         """Load master ESD curated CSV file and reconstruct an AlignedDataset for calculation.
 
@@ -1253,10 +1314,11 @@ class DataCurator:
             delimiter=delimiter,
             dtype={"cups_id": str, "timestamp": str},
             dataset_label="curated",
+            usecols=lambda c: c in _ALIGNED_LOAD_COLUMNS,
         )
 
         effective_cups_path: Path | str | None = cups_config_path
-        if effective_cups_path is None:
+        if effective_cups_path is None and cups_configs is None:
             app_cfg = load_config()
             default_curated_dirs = {
                 DEFAULT_CURATED_DIR.resolve(),
@@ -1280,4 +1342,5 @@ class DataCurator:
             year=year,
             month=month,
             cups_config_path=effective_cups_path,
+            cups_configs=cups_configs,
         )

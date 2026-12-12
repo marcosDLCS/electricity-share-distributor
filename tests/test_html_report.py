@@ -1317,3 +1317,24 @@ def test_html_report_flags_generation_telemetry_anomalies_non_destructively() ->
 
     html_es = generate_interactive_html_report(opt_result, summary, lang="es", story_context=ctx)
     assert "1 hora(s) registraron producción FV inferior a la energía exportada" in html_es
+
+
+def test_story_submodules_and_facade_parity() -> None:
+    """Verify modularized src.presentation.story submodules and story_report/html_report facade parity."""
+    from src.presentation import html_report, story_report
+    from src.presentation.story import charts, i18n, renderer, scripts, styles
+
+    assert story_report.build_story_i18n is i18n.build_story_i18n
+    assert story_report.generate_story_html_report is renderer.generate_story_html_report
+    assert story_report._CSS_STYLES == styles.STORY_CSS_STYLES
+    assert story_report._SCRIPT_BODY == scripts.STORY_SCRIPT_BODY
+    assert story_report._safe_json_for_script is scripts.safe_json_for_script
+    assert story_report._render_monthly_balance_svg is charts.render_monthly_balance_svg
+    assert story_report._render_active_cups_table is charts.render_active_cups_table
+    assert story_report._render_seasonal_spotlight is charts.render_seasonal_spotlight
+    assert story_report._build_glossary_cards_html is renderer.build_glossary_cards_html
+
+    opt_result, summary = _create_mock_optimization_result()
+    html_facade = html_report.generate_interactive_html_report(opt_result, summary, lang="en")
+    html_modular = renderer.generate_story_html_report(opt_result, summary, lang="en")
+    assert html_facade == html_modular

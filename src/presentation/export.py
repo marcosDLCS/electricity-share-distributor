@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import calendar
+import csv
+import io
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, overload
@@ -10,7 +12,10 @@ from typing import TYPE_CHECKING, Final, overload
 import numpy as np
 import pandas as pd
 
-from src.domain.calendar import classify_fortnight_status, classify_month_status
+from src.domain.calendar import (
+    classify_fortnights_vectorized,
+    classify_months_vectorized,
+)
 from src.ingestion.csv_utils import clean_numeric_series
 from src.ingestion.schema import AlignedDataset, IngestionSummary
 from src.optimization.models import OptimizationResult
@@ -57,6 +62,60 @@ def sanitize_formula_injection(value: object) -> object:
     return value
 
 
+def _write_csv_fast(
+    df: pd.DataFrame,
+    file_path: Path,
+    sep: str,
+    decimal_char: str,
+) -> None:
+    """Write CSV using Pandas' fast C serializer when non-numeric text contains no dots."""
+    if decimal_char == "." or df.empty:
+        df.to_csv(file_path, index=False, sep=sep, decimal=decimal_char, encoding="utf-8")
+        return
+
+    has_dot_text = any("." in str(col) for col in df.columns)
+    if not has_dot_text:
+        for col in df.columns:
+            dtype = df[col].dtype
+            if pd.api.types.is_object_dtype(dtype) or pd.api.types.is_string_dtype(dtype):
+                for val in df[col].unique():
+                    if isinstance(val, str) and "." in val:
+                        has_dot_text = True
+                        break
+            if has_dot_text:
+                break
+
+    if has_dot_text:
+        df.to_csv(file_path, index=False, sep=sep, decimal=decimal_char, encoding="utf-8")
+        return
+
+    col_lists: list[list[object]] = []
+    for col in df.columns:
+        ser = df[col]
+        if isinstance(ser.dtype, pd.api.extensions.ExtensionDtype):
+            if bool(ser.isna().any()):
+                col_lists.append(
+                    ["" if (v is None or v is pd.NA or v != v) else v for v in ser.tolist()]
+                )
+            else:
+                col_lists.append(ser.tolist())
+        elif pd.api.types.is_float_dtype(ser.dtype):
+            if bool(ser.isna().any()):
+                col_lists.append(["" if v != v else v for v in ser.tolist()])
+            else:
+                col_lists.append(ser.tolist())
+        else:
+            if bool(ser.isna().any()):
+                col_lists.append(["" if (v is None or v != v) else v for v in ser.tolist()])
+            else:
+                col_lists.append(ser.tolist())
+
+    buf = io.StringIO()
+    buf.write(sep.join(str(c) for c in df.columns) + "\n")
+    csv.writer(buf, delimiter=sep, lineterminator="\n").writerows(zip(*col_lists, strict=True))
+    file_path.write_text(buf.getvalue().replace(".", decimal_char), encoding="utf-8")
+
+
 def _format_export_kwh(val: float, decimals: int | None) -> float:
     """Preserve full float precision by default, rounding only when decimals is specified."""
     val_f = float(val)
@@ -65,30 +124,34 @@ def _format_export_kwh(val: float, decimals: int | None) -> float:
 
 def _sanitize_dataframe_strings(df: pd.DataFrame) -> pd.DataFrame:
     """Neutralize spreadsheet formula injection across all string/object columns."""
-    df_out = df.copy()
-    if df_out.empty:
-        return df_out
+    if df.empty:
+        return df
 
-    formula_pattern = r"^(?:[=+\-@\t\r]|\s+[=+\-@])"
-    for col in df_out.columns:
-        series = df_out[col]
+    formula_prefixes = FORMULA_INJECTION_PREFIXES
+    df_out: pd.DataFrame | None = None
+    for col in df.columns:
+        series = df[col]
         dtype = series.dtype
+        if not (pd.api.types.is_object_dtype(dtype) or pd.api.types.is_string_dtype(dtype)):
+            continue
+        uniques = series.unique()
+        risky_map: dict[str, str] = {}
+        for val in uniques:
+            if isinstance(val, str) and (
+                val.startswith(formula_prefixes) or val.lstrip().startswith(formula_prefixes)
+            ):
+                risky_map[val] = f"'{val}"
+        if not risky_map:
+            continue
+        if df_out is None:
+            df_out = df.copy()
         if pd.api.types.is_object_dtype(dtype):
-            as_str = series.astype("string")
-            risky = as_str.str.contains(formula_pattern, regex=True, na=False)
-            if not bool(risky.any()):
-                continue
-            # Only escape actual str elements; keep numeric values like -3.5 intact.
-            is_str_val = series.loc[risky].map(lambda v: isinstance(v, str))
-            risky_str_idx = is_str_val[is_str_val].index
-            if len(risky_str_idx) > 0:
-                df_out.loc[risky_str_idx, col] = "'" + series.loc[risky_str_idx].astype(str)
-        elif pd.api.types.is_string_dtype(dtype):
-            as_str = series.astype("string")
-            risky = as_str.str.contains(formula_pattern, regex=True, na=False)
-            if bool(risky.any()):
-                df_out.loc[risky, col] = "'" + series.loc[risky].astype(str)
-    return df_out
+            df_out[col] = series.map(
+                lambda v, rm=risky_map: rm.get(v, v) if isinstance(v, str) else v
+            )
+        else:
+            df_out[col] = series.replace(risky_map)
+    return df_out if df_out is not None else df
 
 
 def get_export_timestamp() -> str:
@@ -163,13 +226,7 @@ class ReportExporter:
         out_dir.mkdir(parents=True, exist_ok=True)
         csv_file = out_dir / f"{base_name}.csv"
         df_out = _sanitize_dataframe_strings(df)
-        df_out.to_csv(
-            csv_file,
-            index=False,
-            sep=self.delimiter,
-            decimal=self.decimal_char,
-            encoding="utf-8",
-        )
+        _write_csv_fast(df_out, csv_file, sep=self.delimiter, decimal_char=self.decimal_char)
         return csv_file
 
     def _export_styled_dataframe_excel(
@@ -352,63 +409,38 @@ class ReportExporter:
         wb.save(excel_file)
         return excel_file
 
-    def export_generation_dataset(
+    def export_dataset(
         self,
-        dataset: GenerationDataset,
+        dataset: GenerationDataset | ConsumptionDataset | CuratedDataset,
         curated_dir: Path | str | None = None,
-        base_name: str = "generation",
+        base_name: str = "esd",
+        sheet_title: str | None = None,
+        export_excel: bool = True,
         df: pd.DataFrame | None = None,
-    ) -> Path:
-        """Export aggregated canonical generation dataset to a clean CSV file."""
-        return self._export_dataframe_csv(
-            df=df if df is not None else dataset.to_dataframe(),
-            target_dir=curated_dir,
+    ) -> tuple[Path, Path]:
+        """Export a canonical dataset to CSV and optional sibling styled Excel (.xlsx) file."""
+        default_titles: dict[str, str] = {
+            "generation": "Generation Data",
+            "consumption": "Consumption Data",
+            "esd": "ESD Data",
+        }
+        out_dir = Path(curated_dir) if curated_dir is not None else self.output_dir
+        target_df = df if df is not None else dataset.to_dataframe(copy=False)
+        csv_path = self._export_dataframe_csv(
+            df=target_df,
+            target_dir=out_dir,
             base_name=base_name,
         )
-
-    def export_generation_excel(
-        self,
-        dataset: GenerationDataset,
-        curated_dir: Path | str | None = None,
-        base_name: str = "generation",
-        df: pd.DataFrame | None = None,
-    ) -> Path:
-        """Export aggregated canonical generation dataset to a styled Excel (.xlsx) file."""
-        return self._export_styled_dataframe_excel(
-            df=df if df is not None else dataset.to_dataframe(),
-            target_dir=curated_dir,
-            base_name=base_name,
-            sheet_title="Generation Data",
-        )
-
-    def export_consumption_dataset(
-        self,
-        dataset: ConsumptionDataset,
-        curated_dir: Path | str | None = None,
-        base_name: str = "consumption",
-        df: pd.DataFrame | None = None,
-    ) -> Path:
-        """Export aggregated canonical consumption dataset to a clean CSV file."""
-        return self._export_dataframe_csv(
-            df=df if df is not None else dataset.to_dataframe(),
-            target_dir=curated_dir,
-            base_name=base_name,
-        )
-
-    def export_consumption_excel(
-        self,
-        dataset: ConsumptionDataset,
-        curated_dir: Path | str | None = None,
-        base_name: str = "consumption",
-        df: pd.DataFrame | None = None,
-    ) -> Path:
-        """Export aggregated canonical consumption dataset to a styled Excel (.xlsx) file."""
-        return self._export_styled_dataframe_excel(
-            df=df if df is not None else dataset.to_dataframe(),
-            target_dir=curated_dir,
-            base_name=base_name,
-            sheet_title="Consumption Data",
-        )
+        if export_excel:
+            excel_path = self._export_styled_dataframe_excel(
+                df=target_df,
+                target_dir=out_dir,
+                base_name=base_name,
+                sheet_title=sheet_title or default_titles.get(base_name, "ESD Data"),
+            )
+        else:
+            excel_path = out_dir / f"{base_name}.xlsx"
+        return csv_path, excel_path
 
     def export_curated_dataset(
         self,
@@ -419,7 +451,7 @@ class ReportExporter:
     ) -> Path:
         """Export master ESD curated dataset to a clean CSV file."""
         return self._export_dataframe_csv(
-            df=df if df is not None else dataset.to_dataframe(),
+            df=df if df is not None else dataset.to_dataframe(copy=False),
             target_dir=curated_dir,
             base_name=base_name,
         )
@@ -433,7 +465,7 @@ class ReportExporter:
     ) -> Path:
         """Export master ESD curated dataset to a beautifully styled Excel (.xlsx) file."""
         return self._export_styled_dataframe_excel(
-            df=df if df is not None else dataset.to_dataframe(),
+            df=df if df is not None else dataset.to_dataframe(copy=False),
             target_dir=curated_dir,
             base_name=base_name,
             sheet_title="ESD Data",
@@ -494,7 +526,7 @@ class ReportExporter:
             ).reset_index(drop=True)
 
         df = _sanitize_dataframe_strings(df)
-        df.to_csv(file_path, index=False, sep=self.delimiter, decimal=self.decimal_char)
+        _write_csv_fast(df, file_path, sep=self.delimiter, decimal_char=self.decimal_char)
         return file_path
 
     def export_monthly_shares_lite_csv(
@@ -554,7 +586,7 @@ class ReportExporter:
             ).reset_index(drop=True)
 
         df = _sanitize_dataframe_strings(df)
-        df.to_csv(file_path, index=False, sep=self.delimiter, decimal=self.decimal_char)
+        _write_csv_fast(df, file_path, sep=self.delimiter, decimal_char=self.decimal_char)
         return file_path
 
     def export_fortnight_shares_csv(
@@ -641,7 +673,7 @@ class ReportExporter:
             ).reset_index(drop=True)
 
         df = _sanitize_dataframe_strings(df)
-        df.to_csv(file_path, index=False, sep=self.delimiter, decimal=self.decimal_char)
+        _write_csv_fast(df, file_path, sep=self.delimiter, decimal_char=self.decimal_char)
         return file_path
 
     def export_fortnight_shares_lite_csv(
@@ -720,7 +752,7 @@ class ReportExporter:
             ).reset_index(drop=True)
 
         df = _sanitize_dataframe_strings(df)
-        df.to_csv(file_path, index=False, sep=self.delimiter, decimal=self.decimal_char)
+        _write_csv_fast(df, file_path, sep=self.delimiter, decimal_char=self.decimal_char)
         return file_path
 
     def export_hourly_shares_csv(
@@ -752,12 +784,12 @@ class ReportExporter:
             if self.decimal_char != ".":
                 for col in ["share_pct", "estimated_share_pct"]:
                     if col in df.columns:
-                        df[col] = (
-                            df[col].astype(str).str.replace(".", self.decimal_char, regex=False)
-                        )
+                        uniques = df[col].unique()
+                        dec_map = {v: str(v).replace(".", self.decimal_char) for v in uniques}
+                        df[col] = df[col].map(dec_map)
 
         df = _sanitize_dataframe_strings(df)
-        df.to_csv(file_path, index=False, sep=self.delimiter, decimal=self.decimal_char)
+        _write_csv_fast(df, file_path, sep=self.delimiter, decimal_char=self.decimal_char)
         return file_path
 
     def export_monthly_generation_csv(
@@ -786,56 +818,66 @@ class ReportExporter:
 
         df_src = _extract_generation_source_df(generation_df, aligned_dataset)
 
-        rows: list[dict[str, object]] = []
+        df = pd.DataFrame(columns=columns)
         if df_src is not None and not df_src.empty:
             _, codes, year_uniq, month_uniq, day_uniq, valid_mask = _extract_calendar_columns(
                 df_src["timestamp"]
             )
             valid_mask = valid_mask & df_src["_val"].notna().to_numpy()
             if bool(valid_mask.any()):
-                df_valid = df_src.loc[valid_mask].copy()
                 valid_codes = codes[valid_mask]
-                df_valid["_ts_code"] = valid_codes
-                df_valid["_year"] = year_uniq[valid_codes]
-                df_valid["_month"] = month_uniq[valid_codes]
-                df_valid["_day"] = day_uniq[valid_codes]
-                grouped = df_valid.groupby(["_year", "_month"], sort=True).agg(
+                df_valid = pd.DataFrame(
+                    {
+                        "_val": df_src.loc[valid_mask, "_val"].to_numpy(dtype=float),
+                        "_ts_code": valid_codes,
+                        "_year": year_uniq[valid_codes],
+                        "_month": month_uniq[valid_codes],
+                        "_day": day_uniq[valid_codes],
+                    }
+                )
+                grouped = df_valid.groupby(["_year", "_month"], sort=True, as_index=False).agg(
                     sum_kwh=("_val", "sum"),
                     unique_days=("_day", "nunique"),
                     min_day=("_day", "min"),
                     max_day=("_day", "max"),
                     unique_hours=("_ts_code", "nunique"),
                 )
-                for (yr_raw, m_raw), row in grouped.iterrows():
-                    yr = int(yr_raw)
-                    m_int = int(m_raw)
-                    status, (days_obs, days_in_m) = classify_month_status(
-                        yr,
-                        m_int,
-                        int(row["unique_days"]),
-                        int(row["min_day"]),
-                        int(row["max_day"]),
-                        int(row["unique_hours"]),
-                    )
-                    raw_gen_kwh = float(row["sum_kwh"])
-                    raw_daily_avg = raw_gen_kwh / days_obs if days_obs > 0 else 0.0
-                    gen_kwh = _format_export_kwh(raw_gen_kwh, decimals)
-                    daily_avg = _format_export_kwh(raw_daily_avg, decimals)
-                    rows.append(
-                        {
-                            "year": yr,
-                            "month": f"{m_int:02d}",
-                            "period": f"{yr:04d}-{m_int:02d}",
-                            "generation_kwh": gen_kwh,
-                            "daily_avg_kwh": daily_avg,
-                            "days_observed": days_obs,
-                            "days_in_month": days_in_m,
-                            "hours_observed": int(row["unique_hours"]),
-                            "complete_month": status == "complete",
-                        }
-                    )
+                yrs = grouped["_year"].to_numpy(dtype=int)
+                mos = grouped["_month"].to_numpy(dtype=int)
+                u_days = grouped["unique_days"].to_numpy(dtype=int)
+                u_hrs = grouped["unique_hours"].to_numpy(dtype=int)
+                complete_mask, days_in_m = classify_months_vectorized(
+                    yrs,
+                    mos,
+                    u_days,
+                    grouped["min_day"].to_numpy(dtype=int),
+                    grouped["max_day"].to_numpy(dtype=int),
+                    u_hrs,
+                )
+                raw_gen = grouped["sum_kwh"].to_numpy(dtype=float)
+                raw_avg = np.where(u_days > 0, raw_gen / np.where(u_days > 0, u_days, 1), 0.0)
+                if decimals is not None:
+                    raw_gen = np.round(raw_gen, decimals)
+                    raw_avg = np.round(raw_avg, decimals)
+                m_strs = [f"{int(m):02d}" for m in mos]
+                periods = [f"{int(y):04d}-{int(m):02d}" for y, m in zip(yrs, mos, strict=True)]
+                df = pd.DataFrame(
+                    {
+                        "year": yrs,
+                        "month": m_strs,
+                        "period": periods,
+                        "generation_kwh": raw_gen,
+                        "daily_avg_kwh": raw_avg,
+                        "days_observed": u_days,
+                        "days_in_month": days_in_m,
+                        "hours_observed": u_hrs,
+                        "complete_month": complete_mask,
+                    },
+                    columns=columns,
+                )
 
-        if not rows and opt_result is not None:
+        if df.empty and opt_result is not None:
+            rows: list[dict[str, object]] = []
             fallback_year = (
                 _fallback_year_from_summary(ingestion_summary)
                 if ingestion_summary is not None
@@ -869,8 +911,8 @@ class ReportExporter:
                     }
                 )
             rows.sort(key=lambda r: (int(r["year"]), str(r["month"])))
+            df = pd.DataFrame(rows, columns=columns)
 
-        df = pd.DataFrame(rows, columns=columns)
         df = _sanitize_dataframe_strings(df)
         df.to_csv(
             file_path,
@@ -907,60 +949,76 @@ class ReportExporter:
         ]
 
         df_src = _extract_generation_source_df(generation_df, aligned_dataset)
-        rows: list[dict[str, object]] = []
+        df = pd.DataFrame(columns=columns)
         if df_src is not None and not df_src.empty:
             _, codes, year_uniq, month_uniq, day_uniq, valid_mask = _extract_calendar_columns(
                 df_src["timestamp"]
             )
             valid_mask = valid_mask & df_src["_val"].notna().to_numpy()
             if bool(valid_mask.any()):
-                df_valid = df_src.loc[valid_mask].copy()
                 valid_codes = codes[valid_mask]
-                df_valid["_ts_code"] = valid_codes
-                df_valid["_year"] = year_uniq[valid_codes]
-                df_valid["_month"] = month_uniq[valid_codes]
-                df_valid["_day"] = day_uniq[valid_codes]
-                df_valid["_fortnight"] = np.where(df_valid["_day"] <= 15, 1, 2)
-                grouped = df_valid.groupby(["_year", "_month", "_fortnight"], sort=True).agg(
+                days_arr = day_uniq[valid_codes]
+                df_valid = pd.DataFrame(
+                    {
+                        "_val": df_src.loc[valid_mask, "_val"].to_numpy(dtype=float),
+                        "_ts_code": valid_codes,
+                        "_year": year_uniq[valid_codes],
+                        "_month": month_uniq[valid_codes],
+                        "_day": days_arr,
+                        "_fortnight": np.where(days_arr <= 15, 1, 2),
+                    }
+                )
+                grouped = df_valid.groupby(
+                    ["_year", "_month", "_fortnight"], sort=True, as_index=False
+                ).agg(
                     sum_kwh=("_val", "sum"),
                     unique_days=("_day", "nunique"),
                     min_day=("_day", "min"),
                     max_day=("_day", "max"),
                     unique_hours=("_ts_code", "nunique"),
                 )
-                for (yr_raw, m_raw, fn_raw), row in grouped.iterrows():
-                    yr = int(yr_raw)
-                    m_int = int(m_raw)
-                    fn_int = int(fn_raw)
-                    status, (days_obs, days_in_fn) = classify_fortnight_status(
-                        yr,
-                        m_int,
-                        fn_int,
-                        int(row["unique_days"]),
-                        int(row["min_day"]),
-                        int(row["max_day"]),
-                        int(row["unique_hours"]),
-                    )
-                    raw_gen_kwh = float(row["sum_kwh"])
-                    raw_daily_avg = raw_gen_kwh / days_obs if days_obs > 0 else 0.0
-                    gen_kwh = _format_export_kwh(raw_gen_kwh, decimals)
-                    daily_avg = _format_export_kwh(raw_daily_avg, decimals)
-                    rows.append(
-                        {
-                            "year": yr,
-                            "month": f"{m_int:02d}",
-                            "fortnight": fn_int,
-                            "period": f"{yr:04d}-{m_int:02d}-{fn_int}",
-                            "generation_kwh": gen_kwh,
-                            "daily_avg_kwh": daily_avg,
-                            "days_observed": days_obs,
-                            "days_in_fortnight": days_in_fn,
-                            "hours_observed": int(row["unique_hours"]),
-                            "complete_fortnight": status == "complete",
-                        }
-                    )
+                yrs = grouped["_year"].to_numpy(dtype=int)
+                mos = grouped["_month"].to_numpy(dtype=int)
+                fns = grouped["_fortnight"].to_numpy(dtype=int)
+                u_days = grouped["unique_days"].to_numpy(dtype=int)
+                u_hrs = grouped["unique_hours"].to_numpy(dtype=int)
+                complete_mask, days_in_fn = classify_fortnights_vectorized(
+                    yrs,
+                    mos,
+                    fns,
+                    u_days,
+                    grouped["min_day"].to_numpy(dtype=int),
+                    grouped["max_day"].to_numpy(dtype=int),
+                    u_hrs,
+                )
+                raw_gen = grouped["sum_kwh"].to_numpy(dtype=float)
+                raw_avg = np.where(u_days > 0, raw_gen / np.where(u_days > 0, u_days, 1), 0.0)
+                if decimals is not None:
+                    raw_gen = np.round(raw_gen, decimals)
+                    raw_avg = np.round(raw_avg, decimals)
+                m_strs = [f"{int(m):02d}" for m in mos]
+                periods = [
+                    f"{int(y):04d}-{int(m):02d}-{int(fn)}"
+                    for y, m, fn in zip(yrs, mos, fns, strict=True)
+                ]
+                df = pd.DataFrame(
+                    {
+                        "year": yrs,
+                        "month": m_strs,
+                        "fortnight": fns,
+                        "period": periods,
+                        "generation_kwh": raw_gen,
+                        "daily_avg_kwh": raw_avg,
+                        "days_observed": u_days,
+                        "days_in_fortnight": days_in_fn,
+                        "hours_observed": u_hrs,
+                        "complete_fortnight": complete_mask,
+                    },
+                    columns=columns,
+                )
 
-        if not rows and opt_result is not None and opt_result.fortnight_results:
+        if df.empty and opt_result is not None and opt_result.fortnight_results:
+            rows: list[dict[str, object]] = []
             fallback_year = (
                 _fallback_year_from_summary(ingestion_summary)
                 if ingestion_summary is not None
@@ -1007,8 +1065,8 @@ class ReportExporter:
                     }
                 )
             rows.sort(key=lambda r: (int(r["year"]), str(r["month"]), int(r["fortnight"])))
+            df = pd.DataFrame(rows, columns=columns)
 
-        df = pd.DataFrame(rows, columns=columns)
         df = _sanitize_dataframe_strings(df)
         df.to_csv(
             file_path,

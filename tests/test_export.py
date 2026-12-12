@@ -1473,3 +1473,91 @@ def test_export_preserves_full_precision_by_default_and_rounds_on_request(tmp_pa
     df_mgr = pd.read_csv(mg_csv_r, sep=";", decimal=",")
     assert df_mgr.iloc[0]["generation_kwh"] == round(expected_gen_sum, 2)
     assert df_mgr.iloc[0]["daily_avg_kwh"] == round(expected_daily_avg, 2)
+
+
+def test_export_dataset_unified_and_fast_csv_preserves_dots_in_strings(tmp_path: Path) -> None:
+    """Verify ReportExporter.export_dataset and _write_csv_fast fallback when text contains dots."""
+    from src.curation.models import (
+        ConsumptionDataset,
+        ConsumptionSummary,
+        CuratedCupsReading,
+        CuratedDataset,
+        CuratedHourRecord,
+        CuratedSummary,
+        GenerationDataset,
+        GenerationRecord,
+        GenerationSummary,
+    )
+
+    exporter = ReportExporter(output_dir=tmp_path, timestamp="20260531_unified")
+
+    gen_ds = GenerationDataset(
+        records=[GenerationRecord(timestamp="2026-05-01 12:00:00", generation=5.25)],
+        summary=GenerationSummary(
+            total_hours=1,
+            source_files_count=1,
+            total_generation_kwh=5.25,
+            total_consumption_kwh=0.0,
+            total_self_consumption_kwh=0.0,
+            total_exported_kwh=0.0,
+            total_imported_kwh=0.0,
+            start_time="2026-05-01 12:00:00",
+            end_time="2026-05-01 12:00:00",
+        ),
+    )
+    g_csv, g_xlsx = exporter.export_dataset(gen_ds, base_name="generation", export_excel=False)
+    assert g_csv.exists()
+    assert not g_xlsx.exists()
+
+    cons_ds = ConsumptionDataset(
+        records=[],
+        summary=ConsumptionSummary(
+            total_records=0,
+            total_hours=0,
+            cups_count=0,
+            cups_list=[],
+            source_files_count=0,
+            total_consumption_kwh=0.0,
+            start_time="",
+            end_time="",
+        ),
+    )
+    c_csv, c_xlsx = exporter.export_dataset(cons_ds, base_name="consumption", export_excel=True)
+    assert c_csv.exists()
+    assert c_xlsx.exists()
+
+    cur_ds = CuratedDataset(
+        records=[
+            CuratedHourRecord(
+                timestamp="2026-05-01 12:00:00",
+                generation=5.25,
+                cups=[
+                    CuratedCupsReading(
+                        id="ES0021000000000001AA",
+                        use="Portal 1.A",
+                        consumption=1.234,
+                        raw_consumption=1.234,
+                    )
+                ],
+                total_consumption=1.234,
+            )
+        ],
+        summary=CuratedSummary(
+            total_hours=1,
+            reconciled_hours_count=0,
+            recovered_kwh=0.0,
+            total_generation_kwh=5.25,
+            total_consumption_kwh=1.234,
+            start_time="2026-05-01 12:00:00",
+            end_time="2026-05-01 12:00:00",
+            cups_count=1,
+            primary_cups=None,
+        ),
+        cups_configs={},
+    )
+    esd_csv, esd_xlsx = exporter.export_dataset(cur_ds, base_name="esd", export_excel=False)
+    assert esd_csv.exists()
+    assert not esd_xlsx.exists()
+    raw_text = esd_csv.read_text(encoding="utf-8")
+    assert "Portal 1.A" in raw_text
+    assert "1,234" in raw_text

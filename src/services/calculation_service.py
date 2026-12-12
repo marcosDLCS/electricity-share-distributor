@@ -118,11 +118,16 @@ class CalculationService:
                 )
             )
             ds = cur_res.dataset
+            ds_df = ds.to_dataframe(copy=False)
             summary = IngestionSummary(
                 cups_count=ds.summary.cups_count,
                 cups_list=list(ds.cups_configs.keys())
                 if ds.cups_configs
-                else sorted({c.id for r in ds.records for c in r.cups}),
+                else (
+                    sorted(ds_df["cups_id"].astype(str).unique().tolist())
+                    if not ds_df.empty and "cups_id" in ds_df.columns
+                    else []
+                ),
                 consumption_files_loaded=0,
                 generation_files_loaded=0,
                 start_time=ds.summary.start_time,
@@ -172,8 +177,11 @@ class CalculationService:
         if progress_callback:
             progress_callback(2, t("status_step_2", lang=request.lang))
 
+        cups_cfg = curator.load_cups_config()
         resolved_cups_path = curator._resolve_cups_path()
-        if curator._last_curated_df is not None:
+        if curator._last_aligned_dataset is not None:
+            aligned = curator._last_aligned_dataset
+        elif curator._last_curated_df is not None:
             last_ds = curator._last_curated_dataset
             primary = last_ds.summary.primary_cups if last_ds is not None else None
             if not primary and last_ds is not None and last_ds.cups_configs:
@@ -182,18 +190,19 @@ class CalculationService:
                 curator._last_curated_df,
                 primary_cups=primary,
                 cups_config_path=resolved_cups_path,
+                cups_configs=cups_cfg or None,
             )
         else:
             aligned = curator.load_aligned_dataset(
                 curated_csv,
                 cups_config_path=resolved_cups_path,
+                cups_configs=cups_cfg or None,
             )
 
         if progress_callback:
             progress_callback(3, t("status_step_3", lang=request.lang))
 
         # Resolve bylaw constraints from CUPS config (with 1% minimum floor)
-        cups_cfg = curator.load_cups_config()
         cups_min: dict[str, float] = {
             c.cups: max(0.01, c.min_share)
             for c in cups_cfg.values()
@@ -234,6 +243,9 @@ class CalculationService:
                         cons_csv,
                         dtype={"cups_id": str, "timestamp": str},
                         dataset_label="consumption",
+                        usecols=lambda c: (
+                            c in {"timestamp", "cups_id", "cups", "consumption", "consumption_kwh"}
+                        ),
                     )
                 except Exception:
                     consumption_df = None
@@ -247,6 +259,16 @@ class CalculationService:
                         gen_csv,
                         dtype={"timestamp": str},
                         dataset_label="generation",
+                        usecols=lambda c: (
+                            c
+                            in {
+                                "timestamp",
+                                "generation",
+                                "generation_kwh",
+                                "exported_energy",
+                                "exported_energy_kwh",
+                            }
+                        ),
                     )
                 except Exception:
                     generation_df = None

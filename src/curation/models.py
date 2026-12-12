@@ -224,33 +224,109 @@ class GenerationSummary:
     has_plant_consumption: bool = False
 
 
-@dataclass
+@dataclass(init=False)
 class GenerationDataset:
     """Canonical container for aggregated solar PV generation time-series data."""
 
-    records: list[GenerationRecord]
     summary: GenerationSummary
+    _df: pd.DataFrame | None = field(default=None, repr=False, compare=False)
+    _records: list[GenerationRecord] | None = field(default=None, repr=False, compare=False)
 
-    def to_dataframe(self) -> pd.DataFrame:
+    def __init__(
+        self,
+        records: list[GenerationRecord] | None = None,
+        summary: GenerationSummary | None = None,
+        *,
+        df: pd.DataFrame | None = None,
+    ) -> None:
+        if summary is None:
+            raise TypeError("GenerationDataset requires 'summary'.")
+        self.summary = summary
+        self._records = records
+        self._df = df
+
+    @property
+    def records(self) -> list[GenerationRecord]:
+        """Lazily materialize canonical GenerationRecord instances from the backing DataFrame."""
+        if self._records is None:
+            if self._df is None or self._df.empty:
+                self._records = []
+            else:
+                df = self._df
+                ts_vals = df["timestamp"].astype(str).tolist()
+                gen_vals = pd.to_numeric(df["generation"], errors="coerce").to_numpy(dtype=float)
+                cons_vals = (
+                    pd.to_numeric(df["consumption"], errors="coerce").to_numpy(dtype=float)
+                    if "consumption" in df.columns
+                    else np.full(len(df), np.nan)
+                )
+                sc_vals = (
+                    pd.to_numeric(df["self_consumption"], errors="coerce").to_numpy(dtype=float)
+                    if "self_consumption" in df.columns
+                    else np.full(len(df), np.nan)
+                )
+                exp_vals = (
+                    pd.to_numeric(df["exported_energy"], errors="coerce").to_numpy(dtype=float)
+                    if "exported_energy" in df.columns
+                    else np.full(len(df), np.nan)
+                )
+                imp_vals = (
+                    pd.to_numeric(df["imported_energy"], errors="coerce").to_numpy(dtype=float)
+                    if "imported_energy" in df.columns
+                    else np.full(len(df), np.nan)
+                )
+                self._records = [
+                    GenerationRecord(
+                        timestamp=ts,
+                        generation=None if np.isnan(g) else float(g),
+                        consumption=None if np.isnan(c) else float(c),
+                        self_consumption=None if np.isnan(sc) else float(sc),
+                        exported_energy=None if np.isnan(exp) else float(exp),
+                        imported_energy=None if np.isnan(imp) else float(imp),
+                    )
+                    for ts, g, c, sc, exp, imp in zip(
+                        ts_vals,
+                        gen_vals,
+                        cons_vals,
+                        sc_vals,
+                        exp_vals,
+                        imp_vals,
+                        strict=True,
+                    )
+                ]
+        return self._records
+
+    @records.setter
+    def records(self, value: list[GenerationRecord]) -> None:
+        self._records = value
+        self._df = None
+
+    def to_dataframe(self, copy: bool = True) -> pd.DataFrame:
         """Convert canonical generation records into a tidy, calendar-enriched DataFrame."""
         columns = list(GENERATION_COLUMNS)
-        if not self.records:
-            return pd.DataFrame(columns=columns)
+        if self._df is not None:
+            return self._df.copy() if copy else self._df
+        records = self._records or []
+        if not records:
+            empty_df = pd.DataFrame(columns=columns)
+            self._df = empty_df
+            return empty_df.copy() if copy else empty_df
 
         df = pd.DataFrame(
             {
-                "timestamp": [r.timestamp for r in self.records],
-                "generation": [r.generation for r in self.records],
-                "consumption": [r.consumption for r in self.records],
-                "self_consumption": [r.self_consumption for r in self.records],
-                "exported_energy": [r.exported_energy for r in self.records],
-                "imported_energy": [r.imported_energy for r in self.records],
+                "timestamp": [r.timestamp for r in records],
+                "generation": [r.generation for r in records],
+                "consumption": [r.consumption for r in records],
+                "self_consumption": [r.self_consumption for r in records],
+                "exported_energy": [r.exported_energy for r in records],
+                "imported_energy": [r.imported_energy for r in records],
             }
         )
         _add_calendar_columns(df)
 
         df = df[columns].sort_values(by="timestamp", ascending=True).reset_index(drop=True)
-        return df
+        self._df = df
+        return df.copy() if copy else df
 
     @classmethod
     def from_dataframe(
@@ -274,6 +350,7 @@ class GenerationDataset:
                     end_time="",
                     has_plant_consumption=False,
                 ),
+                df=pd.DataFrame(columns=list(GENERATION_COLUMNS)),
             )
 
         df_clean = df.copy()
@@ -301,96 +378,63 @@ class GenerationDataset:
         df_clean["timestamp"] = df_clean["timestamp"].astype(str).str.strip()
         df_clean = df_clean.sort_values("timestamp").reset_index(drop=True)
 
-        gen_series = _clean_numeric_series(df_clean["generation"])
-        has_cons = "consumption" in df_clean.columns and bool(
-            _clean_numeric_series(df_clean["consumption"]).notna().any()
-        )
-        cons_series = (
-            _clean_numeric_series(df_clean["consumption"])
+        gen_series = _clean_numeric_series(df_clean["generation"]).astype(float)
+        cons_raw = (
+            _clean_numeric_series(df_clean["consumption"]).astype(float)
             if "consumption" in df_clean.columns
-            else pd.Series([None] * len(df_clean), index=df_clean.index)
+            else pd.Series(np.nan, index=df_clean.index, dtype=float)
         )
+        has_cons = bool(cons_raw.notna().any())
+        cons_series = cons_raw if has_cons else pd.Series(np.nan, index=df_clean.index, dtype=float)
         sc_series = (
-            _clean_numeric_series(df_clean["self_consumption"])
+            _clean_numeric_series(df_clean["self_consumption"]).astype(float)
             if "self_consumption" in df_clean.columns
-            else pd.Series([None] * len(df_clean), index=df_clean.index)
+            else pd.Series(np.nan, index=df_clean.index, dtype=float)
         )
         exp_series = (
-            _clean_numeric_series(df_clean["exported_energy"])
+            _clean_numeric_series(df_clean["exported_energy"]).astype(float)
             if "exported_energy" in df_clean.columns
-            else pd.Series([None] * len(df_clean), index=df_clean.index)
+            else pd.Series(np.nan, index=df_clean.index, dtype=float)
         )
         imp_series = (
-            _clean_numeric_series(df_clean["imported_energy"])
+            _clean_numeric_series(df_clean["imported_energy"]).astype(float)
             if "imported_energy" in df_clean.columns
-            else pd.Series([None] * len(df_clean), index=df_clean.index)
+            else pd.Series(np.nan, index=df_clean.index, dtype=float)
         )
 
-        records: list[GenerationRecord] = []
-        total_gen = 0.0
-        total_cons = 0.0
-        total_sc = 0.0
-        total_exp = 0.0
-        total_imp = 0.0
+        canonical_df = pd.DataFrame(
+            {
+                "timestamp": df_clean["timestamp"],
+                "generation": gen_series,
+                "consumption": cons_series,
+                "self_consumption": sc_series,
+                "exported_energy": exp_series,
+                "imported_energy": imp_series,
+            }
+        )
+        _add_calendar_columns(canonical_df)
+        canonical_df = canonical_df[list(GENERATION_COLUMNS)].reset_index(drop=True)
 
-        for ts, g_val, c_val, sc_val, exp_val, imp_val in zip(
-            df_clean["timestamp"],
-            gen_series,
-            cons_series,
-            sc_series,
-            exp_series,
-            imp_series,
-            strict=False,
-        ):
-            g_raw: float | None = None
-            if pd.notna(g_val):
-                g_raw = float(g_val)
-                total_gen += g_raw
+        total_gen = float(gen_series.sum(skipna=True))
+        total_cons = float(cons_series.sum(skipna=True)) if has_cons else 0.0
+        total_sc = float(sc_series.sum(skipna=True))
+        total_exp = float(exp_series.sum(skipna=True))
+        total_imp = float(imp_series.sum(skipna=True))
 
-            c_raw: float | None = None
-            if has_cons and pd.notna(c_val):
-                c_raw = float(c_val)
-                total_cons += c_raw
-
-            sc_raw: float | None = None
-            if pd.notna(sc_val):
-                sc_raw = float(sc_val)
-                total_sc += sc_raw
-
-            exp_raw: float | None = None
-            if pd.notna(exp_val):
-                exp_raw = float(exp_val)
-                total_exp += exp_raw
-
-            imp_raw: float | None = None
-            if pd.notna(imp_val):
-                imp_raw = float(imp_val)
-                total_imp += imp_raw
-
-            records.append(
-                GenerationRecord(
-                    timestamp=str(ts),
-                    generation=g_raw,
-                    consumption=c_raw,
-                    self_consumption=sc_raw,
-                    exported_energy=exp_raw,
-                    imported_energy=imp_raw,
-                )
-            )
-
+        ts_col = canonical_df["timestamp"]
         summary = GenerationSummary(
-            total_hours=len(records),
+            total_hours=len(canonical_df),
             source_files_count=source_files_count,
             total_generation_kwh=total_gen,
             total_consumption_kwh=total_cons,
             total_self_consumption_kwh=total_sc,
             total_exported_kwh=total_exp,
             total_imported_kwh=total_imp,
-            start_time=records[0].timestamp if records else "",
-            end_time=records[-1].timestamp if records else "",
+            start_time=str(ts_col.iloc[0]) if not canonical_df.empty else "",
+            end_time=str(ts_col.iloc[-1]) if not canonical_df.empty else "",
             has_plant_consumption=has_cons,
         )
-        return cls(records=records, summary=summary)
+        return cls(summary=summary, df=canonical_df)
 
 
 @dataclass
@@ -425,32 +469,87 @@ class ConsumptionSummary:
     cups_total_consumption: dict[str, float] = field(default_factory=dict)
 
 
-@dataclass
+@dataclass(init=False)
 class ConsumptionDataset:
     """Canonical container for aggregated CUPS electricity consumption time-series data."""
 
-    records: list[ConsumptionRecord]
     summary: ConsumptionSummary
+    _df: pd.DataFrame | None = field(default=None, repr=False, compare=False)
+    _records: list[ConsumptionRecord] | None = field(default=None, repr=False, compare=False)
 
-    def to_dataframe(self) -> pd.DataFrame:
+    def __init__(
+        self,
+        records: list[ConsumptionRecord] | None = None,
+        summary: ConsumptionSummary | None = None,
+        *,
+        df: pd.DataFrame | None = None,
+    ) -> None:
+        if summary is None:
+            raise TypeError("ConsumptionDataset requires 'summary'.")
+        self.summary = summary
+        self._records = records
+        self._df = df
+
+    @property
+    def records(self) -> list[ConsumptionRecord]:
+        """Lazily materialize canonical ConsumptionRecord instances from the backing DataFrame."""
+        if self._records is None:
+            if self._df is None or self._df.empty:
+                self._records = []
+            else:
+                df = self._df
+                ts_vals = df["timestamp"].astype(str).tolist()
+                cups_vals = df["cups_id"].astype(str).tolist()
+                use_vals = (
+                    df["use"].fillna("").astype(str).tolist()
+                    if "use" in df.columns
+                    else [""] * len(df)
+                )
+                cons_vals = pd.to_numeric(df["consumption"], errors="coerce").to_numpy(dtype=float)
+                self._records = [
+                    ConsumptionRecord(
+                        timestamp=ts,
+                        cups_id=cid,
+                        use=use_val,
+                        consumption=None if np.isnan(c_val) else float(c_val),
+                    )
+                    for ts, cid, use_val, c_val in zip(
+                        ts_vals, cups_vals, use_vals, cons_vals, strict=True
+                    )
+                ]
+        return self._records
+
+    @records.setter
+    def records(self, value: list[ConsumptionRecord]) -> None:
+        self._records = value
+        self._df = None
+
+    def to_dataframe(self, copy: bool = True) -> pd.DataFrame:
         """Convert canonical consumption records into a tidy, calendar-enriched DataFrame."""
         columns = list(CONSUMPTION_COLUMNS)
-        if not self.records:
-            return pd.DataFrame(columns=columns)
+        if self._df is not None:
+            return self._df.copy() if copy else self._df
+        records = self._records or []
+        if not records:
+            empty_df = pd.DataFrame(columns=columns)
+            self._df = empty_df
+            return empty_df.copy() if copy else empty_df
 
         df = pd.DataFrame(
             {
-                "timestamp": [r.timestamp for r in self.records],
-                "cups_id": [r.cups_id for r in self.records],
-                "use": [r.use for r in self.records],
-                "consumption": [r.consumption for r in self.records],
+                "timestamp": [r.timestamp for r in records],
+                "cups_id": [r.cups_id for r in records],
+                "use": [r.use for r in records],
+                "consumption": [r.consumption for r in records],
             }
         )
         _add_calendar_columns(df)
 
         df = df[columns]
         sort_cols = [col for col in ["timestamp", "use", "cups_id"] if col in df.columns]
-        return _sort_by_timestamp_use_cups(df, sort_cols)
+        sorted_df = _sort_by_timestamp_use_cups(df, sort_cols)
+        self._df = sorted_df
+        return sorted_df.copy() if copy else sorted_df
 
     @classmethod
     def from_dataframe(
@@ -474,6 +573,7 @@ class ConsumptionDataset:
                     end_time="",
                     cups_total_consumption={},
                 ),
+                df=pd.DataFrame(columns=list(CONSUMPTION_COLUMNS)),
             )
 
         df_clean = df.copy()
@@ -501,47 +601,36 @@ class ConsumptionDataset:
                     df_clean.loc[empty_mask, "cups_id"].map(cups_uses).fillna("")
                 )
 
-        cons_series = _clean_numeric_series(df_clean["consumption"])
-        df_clean["_cons_num"] = cons_series
-
+        df_clean["consumption"] = _clean_numeric_series(df_clean["consumption"]).astype(float)
         df_clean = _sort_by_timestamp_use_cups(df_clean, ["timestamp", "use", "cups_id"])
 
-        total_cons = float(df_clean["_cons_num"].sum())
+        total_cons = float(df_clean["consumption"].sum(skipna=True))
         cups_totals = {
             str(k): float(v)
-            for k, v in df_clean.groupby("cups_id", sort=False)["_cons_num"].sum().items()
+            for k, v in df_clean.groupby("cups_id", sort=False)["consumption"]
+            .sum(min_count=0)
+            .items()
         }
-        records = [
-            ConsumptionRecord(
-                timestamp=ts,
-                cups_id=cid,
-                use=use_val,
-                consumption=float(c_val) if pd.notna(c_val) else None,
-            )
-            for ts, cid, use_val, c_val in zip(
-                df_clean["timestamp"].tolist(),
-                df_clean["cups_id"].tolist(),
-                df_clean["use"].tolist(),
-                df_clean["_cons_num"].to_numpy(dtype=float).tolist(),
-                strict=False,
-            )
-        ]
+
+        _add_calendar_columns(df_clean)
+        canonical_df = df_clean[list(CONSUMPTION_COLUMNS)].reset_index(drop=True)
 
         cups_list = sorted(cups_totals.keys())
-        unique_ts = sorted(df_clean["timestamp"].unique())
+        ts_col = canonical_df["timestamp"]
+        unique_hours = int(ts_col.nunique())
 
         summary = ConsumptionSummary(
-            total_records=len(records),
-            total_hours=len(unique_ts),
+            total_records=len(canonical_df),
+            total_hours=unique_hours,
             cups_count=len(cups_list),
             cups_list=cups_list,
             source_files_count=source_files_count,
             total_consumption_kwh=total_cons,
-            start_time=str(unique_ts[0]) if unique_ts else "",
-            end_time=str(unique_ts[-1]) if unique_ts else "",
+            start_time=str(ts_col.iloc[0]) if not canonical_df.empty else "",
+            end_time=str(ts_col.iloc[-1]) if not canonical_df.empty else "",
             cups_total_consumption=dict(sorted(cups_totals.items())),
         )
-        return cls(records=records, summary=summary)
+        return cls(summary=summary, df=canonical_df)
 
 
 @dataclass
@@ -613,15 +702,143 @@ class CuratedSummary:
     cups_total_consumption: dict[str, float] = field(default_factory=dict)
 
 
-@dataclass
+@dataclass(init=False)
 class CuratedDataset:
     """Master ESD dataset container for curated and reconciled time-series data."""
 
-    records: list[CuratedHourRecord]
     summary: CuratedSummary
     cups_configs: dict[str, SupplyPoint]
+    _df: pd.DataFrame | None = field(default=None, repr=False, compare=False)
+    _records: list[CuratedHourRecord] | None = field(default=None, repr=False, compare=False)
 
-    def to_dataframe(self) -> pd.DataFrame:
+    def __init__(
+        self,
+        records: list[CuratedHourRecord] | None = None,
+        summary: CuratedSummary | None = None,
+        cups_configs: dict[str, SupplyPoint] | None = None,
+        *,
+        df: pd.DataFrame | None = None,
+    ) -> None:
+        if summary is None:
+            raise TypeError("CuratedDataset requires 'summary'.")
+        self.summary = summary
+        self.cups_configs = cups_configs if cups_configs is not None else {}
+        self._records = records
+        self._df = df
+
+    @property
+    def records(self) -> list[CuratedHourRecord]:
+        """Lazily materialize canonical CuratedHourRecord instances from the backing DataFrame."""
+        if self._records is None:
+            if self._df is None or self._df.empty:
+                self._records = []
+            else:
+                df = self._df
+                primary_set = {cid for cid, cfg in self.cups_configs.items() if cfg.primary}
+                if self.summary.primary_cups:
+                    primary_set.add(self.summary.primary_cups)
+
+                def _opt_float(val: object) -> float | None:
+                    return None if pd.isna(val) else float(val)  # type: ignore[arg-type]
+
+                def _opt_int(val: object) -> int | None:
+                    return None if pd.isna(val) else int(float(val))  # type: ignore[arg-type]
+
+                def _opt_bool(val: object) -> bool | None:
+                    return None if pd.isna(val) else bool(val)
+
+                cols = list(df.columns)
+                idx_ts = cols.index("timestamp")
+                idx_cid = cols.index("cups_id")
+                idx_use = cols.index("use")
+                idx_raw = cols.index("raw_consumption")
+                idx_cons = cols.index("consumption")
+                idx_rec = cols.index("reconciled")
+                idx_comm = cols.index("community_demand")
+                idx_gen = cols.index("generation")
+                idx_sc = cols.index("self_consumption")
+                idx_exp = cols.index("exported_energy")
+                idx_imp = cols.index("imported_energy")
+                idx_temp = cols.index("temperature")
+                idx_cloud = cols.index("cloud_cover")
+                idx_wcode = cols.index("weather_code")
+                idx_is_day = cols.index("is_day")
+
+                records_out: list[CuratedHourRecord] = []
+                current_ts: str | None = None
+                current_cups: list[CuratedCupsReading] = []
+                current_meta: tuple[
+                    float | None,
+                    float | None,
+                    float | None,
+                    int | None,
+                    int | None,
+                    bool | None,
+                ] = (None, None, None, None, None, None)
+
+                for row in df.itertuples(index=False, name=None):
+                    ts_val = str(row[idx_ts])
+                    if ts_val != current_ts:
+                        if current_ts is not None:
+                            records_out.append(
+                                CuratedHourRecord(
+                                    timestamp=current_ts,
+                                    generation=current_meta[0],
+                                    cups=current_cups,
+                                    total_consumption=current_meta[1],
+                                    temperature=current_meta[2],
+                                    cloud_cover=current_meta[3],
+                                    weather_code=current_meta[4],
+                                    is_day=current_meta[5],
+                                )
+                            )
+                        current_ts = ts_val
+                        current_cups = []
+                        current_meta = (
+                            _opt_float(row[idx_gen]),
+                            _opt_float(row[idx_comm]),
+                            _opt_float(row[idx_temp]),
+                            _opt_int(row[idx_cloud]),
+                            _opt_int(row[idx_wcode]),
+                            _opt_bool(row[idx_is_day]),
+                        )
+                    cid_val = str(row[idx_cid])
+                    current_cups.append(
+                        CuratedCupsReading(
+                            id=cid_val,
+                            use=str(row[idx_use] or ""),
+                            consumption=_opt_float(row[idx_cons]),
+                            raw_consumption=_opt_float(row[idx_raw]),
+                            primary=cid_val in primary_set,
+                            reconciled=bool(row[idx_rec]),
+                            self_consumption=_opt_float(row[idx_sc]),
+                            exported_energy=_opt_float(row[idx_exp]),
+                            imported_energy=_opt_float(row[idx_imp]),
+                        )
+                    )
+
+                if current_ts is not None:
+                    records_out.append(
+                        CuratedHourRecord(
+                            timestamp=current_ts,
+                            generation=current_meta[0],
+                            cups=current_cups,
+                            total_consumption=current_meta[1],
+                            temperature=current_meta[2],
+                            cloud_cover=current_meta[3],
+                            weather_code=current_meta[4],
+                            is_day=current_meta[5],
+                        )
+                    )
+                self._records = records_out
+        return self._records
+
+    @records.setter
+    def records(self, value: list[CuratedHourRecord]) -> None:
+        self._records = value
+        self._df = None
+
+    def to_dataframe(self, copy: bool = True) -> pd.DataFrame:
         """Flatten hourly records into a tidy master ESD DataFrame for CSV/Excel export.
 
         Columns are grouped logically by analytical role:
@@ -631,8 +848,13 @@ class CuratedDataset:
         4. Weather context: temperature, cloud_cover, weather_code, is_day
         """
         columns = list(ESD_COLUMNS)
-        if not self.records:
-            return pd.DataFrame(columns=columns)
+        if self._df is not None:
+            return self._df.copy() if copy else self._df
+        records = self._records or []
+        if not records:
+            empty_df = pd.DataFrame(columns=columns)
+            self._df = empty_df
+            return empty_df.copy() if copy else empty_df
 
         ts_col: list[str] = []
         cups_col: list[str] = []
@@ -650,7 +872,7 @@ class CuratedDataset:
         wcode_col: list[int | None] = []
         is_day_col: list[bool | None] = []
 
-        for r in self.records:
+        for r in records:
             ts = r.timestamp
             comm = r.total_consumption
             gen = r.generation
@@ -676,7 +898,9 @@ class CuratedDataset:
                 is_day_col.append(is_day)
 
         if not ts_col:
-            return pd.DataFrame(columns=columns)
+            empty_df = pd.DataFrame(columns=columns)
+            self._df = empty_df
+            return empty_df.copy() if copy else empty_df
 
         df = pd.DataFrame(
             {
@@ -705,7 +929,9 @@ class CuratedDataset:
         df["weather_code"] = pd.to_numeric(df["weather_code"], errors="coerce").astype("Int64")
         df["is_day"] = pd.array(is_day_col, dtype="boolean")
 
-        return _sort_by_timestamp_use_cups(df[columns], ["timestamp", "use", "cups_id"])
+        sorted_df = _sort_by_timestamp_use_cups(df[columns], ["timestamp", "use", "cups_id"])
+        self._df = sorted_df
+        return sorted_df.copy() if copy else sorted_df
 
     def to_aligned_dataset(
         self,
@@ -720,10 +946,11 @@ class CuratedDataset:
             primary = next((c.cups for c in self.cups_configs.values() if c.primary), None)
 
         return dataframe_to_aligned_dataset(
-            self.to_dataframe(),
+            self.to_dataframe(copy=False),
             year=year,
             month=month,
             primary_cups=primary,
+            cups_configs=self.cups_configs or None,
         )
 
 

@@ -27,8 +27,6 @@ This document tracks prioritized, actionable improvement tasks for **Electricity
 
 | ID | Priority | Category | Strategic Pillar | Task |
 | :--- | :--- | :--- | :--- | :--- |
-| `ARCH-2` | `P2` | `Architecture` | Performance | Make Curation Datasets DataFrame-Backed & Vectorize Remaining Export Loops |
-| `COH-2` | `P2` | `Cohesion` | Simplicity | Modularize the 3,450-Line `story_report.py` Monolith into Focused Submodules |
 | `DOC-1` | `P2` | `Documentation` | Didactical Documentation | Upgrade Bilingual Guides (`GUIDE_EN.md` & `GUIDE_ES.md`) with Worked Neighbor Walkthroughs |
 | `DOC-2` | `P2` | `Documentation` | Didactical Documentation & Simplicity | Slim `README.md` & Ship a GDPR-Safe Synthetic Demo Community Tour |
 | `DES-1` | `P2` | `Design` | Design & Accessibility | Elevate HTML Report into an Assembly-Ready Narrative with Full WCAG 2.1 AA Compliance |
@@ -58,24 +56,13 @@ This document tracks prioritized, actionable improvement tasks for **Electricity
 
 ## 🏗️ Architecture
 
-### `ARCH-2` (`P2`) — Make Curation Datasets DataFrame-Backed & Vectorize Remaining Export Loops
-- **Goal:** Eliminate unnecessary DataFrame-to-dataclass row-object churn during curation and remove remaining Python row loops in reporting and calculation orchestration.
-- **Target Components:** `src/curation/models.py` (`GenerationDataset`, `ConsumptionDataset`, `CuratedDataset`), `src/curation/curator.py` (`aggregate_generation`, `aggregate_consumption`, `curate`, `ensure_curated`), `src/presentation/export.py` (`grouped.iterrows()` in monthly/fortnight generation CSV exports), `src/services/calculation_service.py`, and `tests/`.
-- **Acceptance Criteria:**
-  1. Store canonical tabular data directly inside `GenerationDataset`, `ConsumptionDataset`, and `CuratedDataset` (lazily materializing `.records` only when accessed) and keep reconciliation + weather joins fully vectorized.
-  2. Replace `grouped.iterrows()` in `export_monthly_generation_csv` and `export_fortnight_generation_csv` with vectorized Pandas operations and remove redundant CSV re-reads in `CalculationService`.
-  3. Add an automated timing regression test on a synthetic 2-year 8-CUPS workspace enforcing warm `esd calculate` < 1.5s, `esd doctor` < 0.5s, and ≥60% speedup on `esd calculate --refresh`.
+_No pending tasks._
 
 ---
 
 ## 🔗 Cohesion
 
-### `COH-2` (`P2`) — Modularize the 3,450-Line `story_report.py` Monolith into Focused Submodules
-- **Goal:** Break down oversized presentation modules and redundant export wrappers into clean, single-responsibility units for effortless maintenance.
-- **Target Components:** `src/presentation/story_report.py`, `src/curation/curator.py`, and `src/presentation/export.py`.
-- **Acceptance Criteria:**
-  1. Split `story_report.py` into focused submodules under `src/presentation/story/` (`i18n.py`, `styles.py`, `charts.py`, `scripts.py`, `renderer.py`) with `story_report.py` preserved as a thin facade for existing public imports.
-  2. Collapse redundant dataset CSV/Excel export wrappers between `curator.py` and `export.py` with net line-count reduction and 100% test parity.
+_No pending tasks._
 
 ---
 
