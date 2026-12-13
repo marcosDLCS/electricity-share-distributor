@@ -10,6 +10,8 @@ import openpyxl
 import pytest
 
 from src.security import (
+    SECRET_PATTERN_RULES,
+    _describe_violation_category,
     check_privacy,
     clear_private_signatures_cache,
     find_coordinate_leaks,
@@ -332,11 +334,10 @@ def test_scan_git_history_detects_commit_message_and_diff_leaks(tmp_path: Path) 
     leaks_by_location = {(loc, leak): commit_hash for commit_hash, loc, leak in findings}
 
     assert all(len(commit_hash) == 8 for commit_hash, _, _ in findings)
-    assert any(
-        leak == PROHIBITED_SAMPLE_CUPS and loc != "commit-message" for _, loc, leak in findings
-    )
+    assert ("notes.md", PROHIBITED_SAMPLE_CUPS) in leaks_by_location
     assert ("commit-message", PROHIBITED_SAMPLE_CUPS_2) in leaks_by_location
-    assert any(leak == fake_path and "notes.md" not in loc for _, loc, leak in findings)
+    assert ("notes.md", fake_path) in leaks_by_location
+    assert all(PROHIBITED_SAMPLE_CUPS not in loc and fake_path not in loc for _, loc, _ in findings)
     # Only one path leak (from notes.md), NOT a second one from src/security.py
     path_findings = [item for item in findings if item[2] == fake_path]
     assert len(path_findings) == 1
@@ -518,3 +519,64 @@ def test_find_secret_leaks_and_check_privacy_redact_raw_values(
     assert "(redacted)" in out_dir
     assert gh_token[:12] not in out_dir
     assert PROHIBITED_SAMPLE_CUPS not in out_dir
+
+
+def test_check_privacy_workspace_staged_and_history_redact_raw_values(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verify category labels and redaction across workspace, staged, and git history logs."""
+    for label, _pattern in SECRET_PATTERN_RULES:
+        assert _describe_violation_category(f"Secret pattern: {label}") == (
+            f"Prohibited secret ({label})"
+        )
+
+    gh_token = "ghp_" + "c" * 36
+    repo = tmp_path / "audit_repo"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "Tester"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+
+    leak_file = repo / "leak.env"
+    leak_file.write_text(
+        f"TOKEN={gh_token}\nCUPS={PROHIBITED_SAMPLE_CUPS}\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "leak.env"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "commit", "-m", f"chore: leaked {gh_token} and {PROHIBITED_SAMPLE_CUPS}"],
+        cwd=repo,
+        check=True,
+    )
+
+    # Also keep an un-committed staged leak for staged_only check
+    staged_file = repo / "staged.env"
+    staged_file.write_text(f"TOKEN={gh_token}\n", encoding="utf-8")
+    subprocess.run(["git", "add", "staged.env"], cwd=repo, check=True)
+
+    monkeypatch.chdir(repo)
+    clear_private_signatures_cache()
+
+    assert check_privacy(include_history=False) == 1
+    out_workspace = capsys.readouterr().out
+    assert "(redacted)" in out_workspace
+    assert "Prohibited secret (GitHub token)" in out_workspace
+    assert "Prohibited CUPS identifier" in out_workspace
+    assert gh_token[:12] not in out_workspace
+    assert PROHIBITED_SAMPLE_CUPS not in out_workspace
+
+    assert check_privacy(staged_only=True) == 1
+    out_staged = capsys.readouterr().out
+    assert "(redacted)" in out_staged
+    assert "Prohibited secret (GitHub token)" in out_staged
+    assert gh_token[:12] not in out_staged
+    assert PROHIBITED_SAMPLE_CUPS not in out_staged
+
+    assert check_privacy(include_history=True) == 1
+    out_history = capsys.readouterr().out
+    assert "(redacted)" in out_history
+    assert "leak.env" in out_history
+    assert gh_token[:12] not in out_history
+    assert PROHIBITED_SAMPLE_CUPS not in out_history

@@ -60,9 +60,6 @@ SECRET_PATTERN_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Slack token", re.compile(r"\bxox[baprs]-[0-9a-zA-Z]{10,48}\b")),
 )
 SECRET_PATTERNS: list[re.Pattern[str]] = [pattern for _, pattern in SECRET_PATTERN_RULES]
-_SECRET_RULE_LABELS: dict[str, str] = {
-    f"Secret pattern: {label}": f"Prohibited secret ({label})" for label, _ in SECRET_PATTERN_RULES
-}
 
 # Approved public Spanish city-center coordinates for documentation and unit tests
 ALLOWED_SYNTHETIC_COORDINATE_PAIRS: frozenset[tuple[float, float]] = frozenset(
@@ -400,8 +397,18 @@ def find_secret_leaks(text: str) -> list[str]:
 
 def _describe_violation_category(leak: str) -> str:
     """Return a static, redacted violation category string safe for CI/terminal logging."""
-    if leak in _SECRET_RULE_LABELS:
-        return _SECRET_RULE_LABELS[leak]
+    if leak == "Secret pattern: private key block":
+        return "Prohibited secret (private key block)"
+    if leak == "Secret pattern: bearer token":
+        return "Prohibited secret (bearer token)"
+    if leak == "Secret pattern: credential assignment":
+        return "Prohibited secret (credential assignment)"
+    if leak == "Secret pattern: AWS access key":
+        return "Prohibited secret (AWS access key)"
+    if leak == "Secret pattern: GitHub token":
+        return "Prohibited secret (GitHub token)"
+    if leak == "Secret pattern: Slack token":
+        return "Prohibited secret (Slack token)"
     if leak.startswith("Secret pattern:"):
         return "Prohibited secret pattern"
     if leak.startswith(("Private coordinate:", "Geographic coordinate:", "Coordinate pair:")):
@@ -616,7 +623,8 @@ def scan_git_history(repo_root: Path | str | None = None) -> list[tuple[str, str
         repo_root: Optional repository root path. Defaults to current working directory.
 
     Returns:
-        List of tuples: (commit_hash, location_preview, prohibited_leak).
+        List of tuples: (commit_hash, location, prohibited_leak), where location is
+        ``"commit-message"``, the offending file path, or ``"diff"``.
     """
     root = Path(repo_root) if repo_root else Path.cwd()
     findings: list[tuple[str, str, str]] = []
@@ -697,7 +705,7 @@ def scan_git_history(repo_root: Path | str | None = None) -> list[tuple[str, str
                     if not is_sec:
                         leaks += find_path_leaks(line)
                     for leak in leaks:
-                        findings.append((current_commit, line[:80].strip(), leak))
+                        findings.append((current_commit, current_diff_file or "diff", leak))
 
             _flush_message()
     except Exception:
@@ -897,8 +905,8 @@ def check_privacy(
         for file_path, items in file_findings.items():
             rel_path = file_path.relative_to(repo_root)
             print(f"File: {rel_path}")
-            for line_num, leak, preview in items:
-                print(f"  Line {line_num}: Prohibited '{leak}' -> {preview[:80]}")
+            for line_num, leak, _preview in items:
+                print(f"  Line {line_num}: {_describe_violation_category(leak)} (redacted)")
 
     # 3. Git commit history check
     if include_history:
