@@ -31,7 +31,6 @@ STORY_SCRIPT_BODY: Final[str] = """
         let weatherMetric = 'temp';
         let weatherSelectedYears = [];
         let weatherDaysYear = '';
-        let impactSelectedYear = '';
 
         function escapeHtml(val) {
             return String(val ?? '')
@@ -653,51 +652,25 @@ STORY_SCRIPT_BODY: Final[str] = """
             box.innerHTML = `<p>${html}</p>`;
         }
 
-        function setImpactYear(yr) {
-            impactSelectedYear = yr;
-            renderImpactSection();
-        }
-
         function renderImpactSection() {
             const gen = STORY_DATA.generation || {};
             const years = (gen.years || []).map(String);
-            const bar = document.getElementById('impact-subcontrols');
             const grid = document.getElementById('impact-cards-grid');
-            if (!grid) return;
+            if (!grid || !years.length) return;
 
             const t = I18N[currentLang] || I18N.en;
-            if (!years.length) {
-                if (bar) bar.style.display = 'none';
-                return;
-            }
-            if (!impactSelectedYear || !years.includes(impactSelectedYear)) {
-                impactSelectedYear = (gen.reference_year && years.includes(String(gen.reference_year)))
-                    ? String(gen.reference_year)
-                    : years[years.length - 1];
-            }
-            const yrObj = (gen.by_year && gen.by_year[impactSelectedYear]) || { values: [], complete_months_count: 0 };
-            const compCount = Number(yrObj.complete_months_count || 0);
-
-            if (bar) {
-                if (years.length > 1 || compCount < 12) {
-                    bar.style.display = 'flex';
-                    const yrBtns = years.map(y =>
-                        `<button type="button" class="pill-btn ${impactSelectedYear === y ? 'active' : ''}" data-yr="${escapeHtml(y)}" onclick="setImpactYear(this.getAttribute('data-yr'))">${escapeHtml(y)}</button>`
-                    ).join('');
-                    const partialBadge = compCount < 12
-                        ? `<span class="impact-partial-badge">${escapeHtml((t.impact_partial_tpl || '').replace('{n}', String(compCount)))}</span>`
-                        : '';
-                    bar.innerHTML = `<strong>${escapeHtml(t.impact_year_lbl)}:</strong> ${yrBtns}${partialBadge}`;
-                } else {
-                    bar.style.display = 'none';
-                }
-            }
-
-            const totalSum = (yrObj.values || []).reduce((acc, v) => acc + (v !== null && v !== undefined ? Number(v) : 0), 0);
+            let totalSum = 0;
+            years.forEach(yr => {
+                const yrObj = gen.by_year && gen.by_year[yr];
+                if (!yrObj || !Array.isArray(yrObj.values)) return;
+                yrObj.values.forEach(v => {
+                    if (v !== null && v !== undefined) totalSum += Number(v);
+                });
+            });
             if (totalSum <= 0) { grid.innerHTML = ''; return; }
 
             const kwhStr = fmtKwh(totalSum);
-            const yrLbl = impactSelectedYear;
+            const yrLbl = years.length > 1 ? `${years[0]}–${years[years.length - 1]}` : years[0];
             const homesYr = totalSum / 3300.0;
             const homesVal = homesYr >= 0.3
                 ? `${fmtNum(homesYr, 1)} ${t.gen_imp_homes_unit}`
@@ -1863,10 +1836,6 @@ STORY_SCRIPT_BODY: Final[str] = """
 
             const genYears = (STORY_DATA.generation && STORY_DATA.generation.years || []).map(String);
             genSelectedYears = genYears.length <= 3 ? genYears.slice() : genYears.slice(-2);
-            const genRefYear = STORY_DATA.generation && STORY_DATA.generation.reference_year;
-            impactSelectedYear = (genRefYear && genYears.includes(String(genRefYear)))
-                ? String(genRefYear)
-                : (genYears[genYears.length - 1] || '');
 
             const wYears = (STORY_DATA.weather && STORY_DATA.weather.years || []).map(String);
             weatherSelectedYears = wYears.length <= 3 ? wYears.slice() : wYears.slice(-2);

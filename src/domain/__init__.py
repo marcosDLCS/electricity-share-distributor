@@ -2,6 +2,7 @@
 
 from src.domain.calendar import (
     COMPLETENESS_THRESHOLD,
+    SOLAR_EXPECTED_HOURS_PER_DAY,
     classify_fortnight_status,
     classify_month_status,
     is_complete_fortnight_index,
@@ -26,6 +27,7 @@ from src.domain.rounding import (
 
 __all__ = [
     "COMPLETENESS_THRESHOLD",
+    "SOLAR_EXPECTED_HOURS_PER_DAY",
     "AlignmentError",
     "BylawConstraints",
     "CurationError",

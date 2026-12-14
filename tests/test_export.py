@@ -1172,6 +1172,37 @@ def test_export_monthly_generation_csv_fallbacks_and_empty(tmp_path: Path) -> No
     ]
 
 
+def test_export_generation_csvs_daylight_only_huawei_completeness(tmp_path: Path) -> None:
+    """Daylight-only PV months/fortnights (nighttime NaN) export complete=True while outages export False."""
+    rows: list[dict[str, object]] = []
+    # Full Jan 2026: 31/31 days with 11 daylight hours/day (08:00-18:00), nighttime NaN
+    for day in range(1, 32):
+        for hr in range(24):
+            val = "2,0" if 8 <= hr <= 18 else None
+            rows.append({"timestamp": f"2026-01-{day:02d} {hr:02d}:00:00", "generation": val})
+    # Outage Sep 2026: only days 1..11 have daylight readings
+    for day in range(1, 31):
+        for hr in range(24):
+            val = "3,0" if (day <= 11 and 8 <= hr <= 18) else None
+            rows.append({"timestamp": f"2026-09-{day:02d} {hr:02d}:00:00", "generation": val})
+
+    gen_df = pd.DataFrame(rows)
+    exporter = ReportExporter(output_dir=tmp_path, timestamp="20261214_190000")
+
+    m_csv = exporter.export_monthly_generation_csv(generation_df=gen_df)
+    m_df = pd.read_csv(m_csv, sep=";", decimal=",", dtype={"month": str, "period": str})
+    assert list(m_df["period"]) == ["2026-01", "2026-09"]
+    assert bool(m_df.iloc[0]["complete_month"]) is True
+    assert bool(m_df.iloc[1]["complete_month"]) is False
+
+    f_csv = exporter.export_fortnight_generation_csv(generation_df=gen_df)
+    f_df = pd.read_csv(f_csv, sep=";", decimal=",", dtype={"month": str, "period": str})
+    f_complete = dict(zip(f_df["period"], f_df["complete_fortnight"], strict=True))
+    assert bool(f_complete["2026-01-1"]) is True
+    assert bool(f_complete["2026-01-2"]) is True
+    assert bool(f_complete["2026-09-1"]) is False
+
+
 def test_export_fortnight_generation_csv_multi_year_from_generation_df(tmp_path: Path) -> None:
     """Fortnight generation CSV splits each month into days 1-15 and 16-end across all years."""
     dec_fn2_hours = pd.date_range("2025-12-22 00:00:00", "2025-12-31 23:00:00", freq="h")

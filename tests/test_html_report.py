@@ -1528,8 +1528,8 @@ def test_solid_lines_hollow_incomplete_dots_and_conditional_legends() -> None:
     assert "chart-pt chart-pt-inc" in script_section
 
 
-def test_chapter5_reference_year_and_partial_badge() -> None:
-    """Chapter 5 defaults to the latest complete solar year and exposes a standalone year selector."""
+def test_chapter5_cumulative_all_time_impact_no_year_selector() -> None:
+    """Chapter 5 sums solar generation across all available years without a year selector."""
     import calendar
     import re
 
@@ -1539,7 +1539,7 @@ def test_chapter5_reference_year_and_partial_badge() -> None:
 
     opt_result, summary = _create_mock_optimization_result()
 
-    # Case 1: Complete 2025 + partial 2026 -> defaults to 2025
+    # Multi-year solar: full 2025 (43,800 kWh) + Jan 2026 (4,464 kWh) = 48,264 kWh
     gen_rows: list[dict[str, object]] = []
     for m in range(1, 13):
         n_days = calendar.monthrange(2025, m)[1]
@@ -1549,24 +1549,65 @@ def test_chapter5_reference_year_and_partial_badge() -> None:
         gen_rows.append({"timestamp": ts, "generation": 6.0})
 
     ctx = build_story_context(opt_result, summary, generation_df=pd.DataFrame(gen_rows))
-    assert ctx.generation_history.reference_year == 2025
-    assert ctx.generation_history.reference_year_is_complete is True
-
     html_doc = generate_interactive_html_report(opt_result, summary, lang="en", story_context=ctx)
-    assert 'id="impact-subcontrols"' in html_doc
-    assert "setImpactYear" in html_doc
+    assert 'id="impact-subcontrols"' not in html_doc
+    assert "setImpactYear" not in html_doc
     impact_section = html_doc.split('id="ch-impact"', 1)[1].split("</section>", 1)[0]
     pills = re.findall(r'class="impact-year-pill">([^<]+)</span>', impact_section)
     assert len(pills) == 6
-    assert all(p == "2025" for p in pills)
+    assert all(p == "2025–2026" for p in pills)
+    assert "48,264.00 kWh" in impact_section
 
-    # Case 2: Only partial year 2026 -> reference_year_is_complete is False
-    partial_rows = [
+    # Single-year solar: Jan 2026 only (4,464 kWh) -> pill shows "2026"
+    single_rows = [
         {"timestamp": ts, "generation": 6.0} for ts in _build_hourly_timestamps(2026, 1, 31)
     ]
-    ctx_partial = build_story_context(opt_result, summary, generation_df=pd.DataFrame(partial_rows))
-    assert ctx_partial.generation_history.reference_year == 2026
-    assert ctx_partial.generation_history.reference_year_is_complete is False
+    ctx_single = build_story_context(opt_result, summary, generation_df=pd.DataFrame(single_rows))
+    html_single = generate_interactive_html_report(
+        opt_result, summary, lang="en", story_context=ctx_single
+    )
+    impact_single = html_single.split('id="ch-impact"', 1)[1].split("</section>", 1)[0]
+    pills_single = re.findall(r'class="impact-year-pill">([^<]+)</span>', impact_single)
+    assert len(pills_single) == 6
+    assert all(p == "2026" for p in pills_single)
+    assert "4,464.00 kWh" in impact_single
+
+
+def test_story_data_generation_daylight_only_months_complete() -> None:
+    """Huawei-style daylight-only PV months (nighttime NaN) classify as complete while outages are incomplete."""
+    import pandas as pd
+
+    from src.presentation.story_data import build_story_context
+
+    opt_result, summary = _create_mock_optimization_result()
+    gen_rows: list[dict[str, object]] = []
+
+    # 2025-12 startup: days 22..31 (10/31 days), daylight 08..18 (11h/day = 110h) -> incomplete
+    for day in range(22, 32):
+        for hr in range(24):
+            val = 3.0 if 8 <= hr <= 18 else float("nan")
+            gen_rows.append({"timestamp": f"2025-12-{day:02d} {hr:02d}:00:00", "generation": val})
+
+    # 2026-01 full month: days 1..31 (31/31 days), daylight 08..18 (11h/day = 341h) -> complete
+    for day in range(1, 32):
+        for hr in range(24):
+            val = 4.0 if 8 <= hr <= 18 else float("nan")
+            gen_rows.append({"timestamp": f"2026-01-{day:02d} {hr:02d}:00:00", "generation": val})
+
+    # 2026-09 outage month: only days 1..11 have daylight readings (11/30 days, 121h) -> incomplete
+    for day in range(1, 31):
+        for hr in range(24):
+            val = 5.0 if (day <= 11 and 8 <= hr <= 18) else float("nan")
+            gen_rows.append({"timestamp": f"2026-09-{day:02d} {hr:02d}:00:00", "generation": val})
+
+    ctx = build_story_context(opt_result, summary, generation_df=pd.DataFrame(gen_rows))
+    gh = ctx.generation_history
+    assert gh.by_year[2025].statuses[11] == "incomplete"
+    assert gh.by_year[2025].days[11] == (10, 31)
+    assert gh.by_year[2026].statuses[0] == "complete"
+    assert gh.by_year[2026].days[0] == (31, 31)
+    assert gh.by_year[2026].statuses[8] == "incomplete"
+    assert gh.by_year[2026].days[8] == (11, 30)
 
 
 def test_audit_fixes_ch2_ch3_and_ch6_layout() -> None:

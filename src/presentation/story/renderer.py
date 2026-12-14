@@ -385,7 +385,6 @@ def generate_story_html_report(
                 <h2 id="ch-impact-heading" class="chapter-title" data-i18n="ch_imp_title">{ui["ch_imp_title"]}</h2>
                 <p class="chapter-intro" data-i18n="ch_imp_intro">{ui["ch_imp_intro"]}</p>
             </div>
-            <div id="impact-subcontrols" class="subcontrols-bar" style="display:none;"></div>
             <div id="impact-cards-grid" class="impact-cards-grid">
                 {impact_cards_html}
             </div>

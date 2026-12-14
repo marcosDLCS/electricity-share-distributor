@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from src.domain.calendar import (
+    SOLAR_EXPECTED_HOURS_PER_DAY,
     classify_fortnights_vectorized,
     classify_months_vectorized,
 )
@@ -853,6 +854,7 @@ class ReportExporter:
                     grouped["min_day"].to_numpy(dtype=int),
                     grouped["max_day"].to_numpy(dtype=int),
                     u_hrs,
+                    expected_hours_per_day=SOLAR_EXPECTED_HOURS_PER_DAY,
                 )
                 raw_gen = grouped["sum_kwh"].to_numpy(dtype=float)
                 raw_avg = np.where(u_days > 0, raw_gen / np.where(u_days > 0, u_days, 1), 0.0)
@@ -990,6 +992,7 @@ class ReportExporter:
                     grouped["min_day"].to_numpy(dtype=int),
                     grouped["max_day"].to_numpy(dtype=int),
                     u_hrs,
+                    expected_hours_per_day=SOLAR_EXPECTED_HOURS_PER_DAY,
                 )
                 raw_gen = grouped["sum_kwh"].to_numpy(dtype=float)
                 raw_avg = np.where(u_days > 0, raw_gen / np.where(u_days > 0, u_days, 1), 0.0)

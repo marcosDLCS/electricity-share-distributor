@@ -368,17 +368,17 @@ def render_impact_comparison_cards(
     """Render 6 transparent real-world & emissions comparison cards for Chapter 5."""
     gen_hist = ctx.generation_history
     if gen_hist.years:
-        focus_yr = (
-            gen_hist.reference_year
-            if gen_hist.reference_year in gen_hist.by_year
-            else gen_hist.years[-1]
+        total_kwh = sum(
+            v
+            for yr in gen_hist.years
+            if (yr_series := gen_hist.by_year.get(yr)) is not None
+            for v in yr_series.values
+            if v is not None
         )
-        yr_label = str(focus_yr)
-        yr_series = gen_hist.by_year.get(focus_yr)
-        total_kwh = (
-            sum(v for v in yr_series.values if v is not None)
-            if yr_series is not None
-            else opt_result.total_summary.total_generation_kwh
+        yr_label = (
+            f"{gen_hist.years[0]}–{gen_hist.years[-1]}"
+            if len(gen_hist.years) > 1
+            else str(gen_hist.years[0])
         )
     else:
         yr_label = ctx.consumption_history.reference_period_label or "Total"

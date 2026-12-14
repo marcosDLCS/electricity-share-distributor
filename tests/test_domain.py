@@ -180,3 +180,52 @@ def test_domain_calendar_completeness_helpers() -> None:
     assert is_complete_month_index(idx_may, 2026, 5) is True
     assert is_complete_fortnight_index(idx_may[idx_may.day <= 15], 2026, 5, 1) is True
     assert is_complete_fortnight_index(idx_may[idx_may.day >= 20], 2026, 5, 2) is False
+
+
+def test_domain_solar_daylight_completeness_threshold() -> None:
+    """Solar generation uses daylight hours/day threshold while rejecting real outage/sparse months."""
+    import numpy as np
+
+    from src.domain import (
+        SOLAR_EXPECTED_HOURS_PER_DAY,
+        classify_fortnight_status,
+        classify_month_status,
+    )
+    from src.domain.calendar import classify_months_vectorized
+
+    assert SOLAR_EXPECTED_HOURS_PER_DAY == 8.0
+    # Full Jan (31/31 days, 376 daylight h) and Aug (30/31 days, 464 daylight h) -> complete
+    assert classify_month_status(
+        2026, 1, 31, 1, 31, 376, expected_hours_per_day=SOLAR_EXPECTED_HOURS_PER_DAY
+    ) == ("complete", (31, 31))
+    assert classify_month_status(
+        2026, 8, 30, 1, 31, 464, expected_hours_per_day=SOLAR_EXPECTED_HOURS_PER_DAY
+    ) == ("complete", (30, 31))
+
+    # Real outage Sep (11/30 days, 150h), Dec startup (10/31 days, 115h), and 1h/day sparse Jan (31h) -> incomplete
+    assert classify_month_status(
+        2026, 9, 11, 1, 30, 150, expected_hours_per_day=SOLAR_EXPECTED_HOURS_PER_DAY
+    ) == ("incomplete", (11, 30))
+    assert classify_month_status(
+        2025, 12, 10, 22, 31, 115, expected_hours_per_day=SOLAR_EXPECTED_HOURS_PER_DAY
+    ) == ("incomplete", (10, 31))
+    assert classify_month_status(
+        2026, 1, 31, 1, 31, 31, expected_hours_per_day=SOLAR_EXPECTED_HOURS_PER_DAY
+    ) == ("incomplete", (31, 31))
+
+    # Fortnight daylight check: 15/15 days with 180 daylight h -> complete
+    assert classify_fortnight_status(
+        2026, 1, 1, 15, 1, 15, 180, expected_hours_per_day=SOLAR_EXPECTED_HOURS_PER_DAY
+    ) == ("complete", (15, 15))
+
+    complete_mask, days_in_m = classify_months_vectorized(
+        np.array([2026, 2026]),
+        np.array([1, 9]),
+        np.array([31, 11]),
+        np.array([1, 1]),
+        np.array([31, 30]),
+        np.array([376, 150]),
+        expected_hours_per_day=SOLAR_EXPECTED_HOURS_PER_DAY,
+    )
+    assert list(complete_mask) == [True, False]
+    assert list(days_in_m) == [31, 30]

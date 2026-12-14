@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 COMPLETENESS_THRESHOLD: Final[float] = 0.90
+SOLAR_EXPECTED_HOURS_PER_DAY: Final[float] = 8.0
 
 _DAYS_IN_MONTH_NON_LEAP: Final[np.ndarray] = np.array(
     [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
@@ -31,10 +32,11 @@ def classify_months_vectorized(
     min_days: np.ndarray,
     max_days: np.ndarray,
     unique_hours: np.ndarray,
+    expected_hours_per_day: float = 24.0,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Vectorized 90% month completeness classification matching classify_month_status."""
     days_in_m = _days_in_month_array(years, months)
-    expected_hours = days_in_m * 24
+    expected_hours = days_in_m * expected_hours_per_day
     complete = (
         (unique_days > 0)
         & (unique_hours > 0)
@@ -54,6 +56,7 @@ def classify_fortnights_vectorized(
     min_days: np.ndarray,
     max_days: np.ndarray,
     unique_hours: np.ndarray,
+    expected_hours_per_day: float = 24.0,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Vectorized 90% fortnight completeness classification matching classify_fortnight_status."""
     days_in_m = _days_in_month_array(years, months)
@@ -61,7 +64,7 @@ def classify_fortnights_vectorized(
     expected_start = np.where(is_fn1, 1, 16)
     expected_end = np.where(is_fn1, 15, days_in_m)
     days_in_fn = np.where(is_fn1, 15, days_in_m - 15)
-    expected_hours = days_in_fn * 24
+    expected_hours = days_in_fn * expected_hours_per_day
     complete = (
         (unique_days > 0)
         & (unique_hours > 0)
@@ -80,13 +83,14 @@ def classify_month_status(
     min_day: int,
     max_day: int,
     unique_hours: int,
+    expected_hours_per_day: float = 24.0,
 ) -> tuple[str, tuple[int, int]]:
     """Classify a year-month as 'no_data', 'complete', or 'incomplete' using the 90% rule."""
     days_in_month = calendar.monthrange(year, month)[1]
     if unique_days <= 0 or unique_hours <= 0:
         return "no_data", (0, days_in_month)
 
-    expected_hours = days_in_month * 24
+    expected_hours = days_in_month * expected_hours_per_day
     is_complete = (
         min_day <= 2
         and max_day >= days_in_month - 1
@@ -104,6 +108,7 @@ def classify_fortnight_status(
     min_day: int,
     max_day: int,
     unique_hours: int,
+    expected_hours_per_day: float = 24.0,
 ) -> tuple[str, tuple[int, int]]:
     """Classify a year-month-fortnight as 'no_data', 'complete', or 'incomplete' using the 90% rule."""
     days_in_month = calendar.monthrange(year, month)[1]
@@ -115,7 +120,7 @@ def classify_fortnight_status(
     if unique_days <= 0 or unique_hours <= 0:
         return "no_data", (0, days_in_fn)
 
-    expected_hours = days_in_fn * 24
+    expected_hours = days_in_fn * expected_hours_per_day
     is_complete = (
         min_day <= expected_start + 1
         and max_day >= expected_end - 1

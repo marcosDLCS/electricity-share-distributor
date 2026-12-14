@@ -631,25 +631,6 @@ STORY_CSS_STYLES: Final[str] = """
         .chart-pt.is-synced-hover { stroke-width: 3.4px; filter: drop-shadow(0 0 4px rgba(3, 105, 161, 0.55)); }
         .bar-inc-lbl { font-size: 9.5px; font-weight: 700; fill: var(--text-muted); font-family: var(--font-sans); pointer-events: none; }
         .legend-bar-inc { background: rgba(154, 52, 18, 0.28); border: 1.5px dashed var(--accent-solar); }
-        .impact-partial-badge {
-            display: inline-flex;
-            align-items: center;
-            padding: 0.25rem 0.65rem;
-            border-radius: 999px;
-            font-size: 0.78rem;
-            font-weight: 700;
-            background: rgba(154, 52, 18, 0.12);
-            color: var(--accent-solar);
-            border: 1px solid rgba(154, 52, 18, 0.32);
-        }
-        [data-theme="dark"] .impact-partial-badge {
-            background: rgba(251, 191, 36, 0.14);
-            border-color: rgba(251, 191, 36, 0.38);
-        }
-        [data-theme="high-contrast"] .impact-partial-badge {
-            background: #141414;
-            border-color: #ffd43b;
-        }
 
         /* Chapter 5 Environmental & Real-World Impact Cards */
         .impact-cards-grid {

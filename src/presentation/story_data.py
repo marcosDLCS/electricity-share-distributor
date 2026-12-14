@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Final
 import numpy as np
 import pandas as pd
 
-from src.domain.calendar import classify_month_status
+from src.domain.calendar import SOLAR_EXPECTED_HOURS_PER_DAY, classify_month_status
 from src.domain.rounding import hare_niemeyer_percentages
 from src.ingestion.csv_utils import clean_numeric_series
 
@@ -512,6 +512,7 @@ def _extract_calendar_columns(
 def _series_map_from_grouped(
     grouped: pd.DataFrame,
     years: list[int],
+    expected_hours_per_day: float = 24.0,
 ) -> dict[int, MonthlySeriesYear]:
     """Convert a (year, month) aggregated DataFrame into MonthlySeriesYear mapping."""
     out: dict[int, MonthlySeriesYear] = {}
@@ -532,6 +533,7 @@ def _series_map_from_grouped(
                     int(row["min_day"]),
                     int(row["max_day"]),
                     int(row["unique_hours"]),
+                    expected_hours_per_day=expected_hours_per_day,
                 )
                 values.append(val)
                 statuses.append(status)
@@ -897,7 +899,11 @@ def _build_generation_history(
                 max_day=("_day", "max"),
                 unique_hours=("_ts_code", "nunique"),
             )
-            by_year = _series_map_from_grouped(grouped, years)
+            by_year = _series_map_from_grouped(
+                grouped,
+                years,
+                expected_hours_per_day=SOLAR_EXPECTED_HOURS_PER_DAY,
+            )
             ref_year, ref_year_is_complete = _select_reference_year(years, by_year)
             return GenerationHistoryData(
                 years=years,
