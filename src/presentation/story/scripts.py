@@ -670,7 +670,6 @@ STORY_SCRIPT_BODY: Final[str] = """
             if (totalSum <= 0) { grid.innerHTML = ''; return; }
 
             const kwhStr = fmtKwh(totalSum);
-            const yrLbl = years.length > 1 ? `${years[0]}–${years[years.length - 1]}` : years[0];
             const homesYr = totalSum / 3300.0;
             const homesVal = homesYr >= 0.3
                 ? `${fmtNum(homesYr, 1)} ${t.gen_imp_homes_unit}`
@@ -696,7 +695,7 @@ STORY_SCRIPT_BODY: Final[str] = """
 
             grid.innerHTML = cards.map(c => `
                 <article class="${c.cls}">
-                    <div class="impact-card-head"><span>${c.icon} ${escapeHtml(c.lbl)}</span><span class="impact-year-pill">${escapeHtml(yrLbl)}</span></div>
+                    <div class="impact-card-head"><span>${c.icon} ${escapeHtml(c.lbl)}</span></div>
                     <div class="impact-card-val">${escapeHtml(c.val)}</div>
                     <p class="impact-card-desc">${escapeHtml(c.desc)}</p>
                     <div class="impact-card-method">${escapeHtml(c.method)}</div>

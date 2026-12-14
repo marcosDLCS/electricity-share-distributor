@@ -663,15 +663,6 @@ STORY_CSS_STYLES: Final[str] = """
             letter-spacing: 0.03em;
             color: var(--text-dim);
         }
-        .impact-year-pill {
-            font-size: 0.74rem;
-            font-weight: 700;
-            padding: 0.14rem 0.5rem;
-            border-radius: 999px;
-            background: var(--bg-subtle);
-            color: var(--text-muted);
-            border: 1px solid var(--border-subtle);
-        }
         .impact-card-val {
             font-size: 1.55rem;
             font-weight: 800;

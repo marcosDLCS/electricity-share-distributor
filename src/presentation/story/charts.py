@@ -375,13 +375,7 @@ def render_impact_comparison_cards(
             for v in yr_series.values
             if v is not None
         )
-        yr_label = (
-            f"{gen_hist.years[0]}–{gen_hist.years[-1]}"
-            if len(gen_hist.years) > 1
-            else str(gen_hist.years[0])
-        )
     else:
-        yr_label = ctx.consumption_history.reference_period_label or "Total"
         total_kwh = opt_result.total_summary.total_generation_kwh
 
     if total_kwh <= 0:
@@ -454,8 +448,7 @@ def render_impact_comparison_cards(
         cls = f"impact-card {variant}".strip()
         html_cards.append(
             f'<article class="{cls}">'
-            f'<div class="impact-card-head"><span>{escape(title_txt)}</span>'
-            f'<span class="impact-year-pill">{escape(yr_label)}</span></div>'
+            f'<div class="impact-card-head"><span>{escape(title_txt)}</span></div>'
             f'<div class="impact-card-val">{escape(val_txt)}</div>'
             f'<p class="impact-card-desc">{escape(desc_txt)}</p>'
             f'<div class="impact-card-method">{escape(method_txt)}</div>'

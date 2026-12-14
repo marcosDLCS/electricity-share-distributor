@@ -1529,9 +1529,8 @@ def test_solid_lines_hollow_incomplete_dots_and_conditional_legends() -> None:
 
 
 def test_chapter5_cumulative_all_time_impact_no_year_selector() -> None:
-    """Chapter 5 sums solar generation across all available years without a year selector."""
+    """Chapter 5 sums solar generation across all available years without a year selector or year pill."""
     import calendar
-    import re
 
     import pandas as pd
 
@@ -1552,13 +1551,11 @@ def test_chapter5_cumulative_all_time_impact_no_year_selector() -> None:
     html_doc = generate_interactive_html_report(opt_result, summary, lang="en", story_context=ctx)
     assert 'id="impact-subcontrols"' not in html_doc
     assert "setImpactYear" not in html_doc
+    assert "impact-year-pill" not in html_doc
     impact_section = html_doc.split('id="ch-impact"', 1)[1].split("</section>", 1)[0]
-    pills = re.findall(r'class="impact-year-pill">([^<]+)</span>', impact_section)
-    assert len(pills) == 6
-    assert all(p == "2025–2026" for p in pills)
     assert "48,264.00 kWh" in impact_section
 
-    # Single-year solar: Jan 2026 only (4,464 kWh) -> pill shows "2026"
+    # Single-year solar: Jan 2026 only (4,464 kWh)
     single_rows = [
         {"timestamp": ts, "generation": 6.0} for ts in _build_hourly_timestamps(2026, 1, 31)
     ]
@@ -1566,10 +1563,8 @@ def test_chapter5_cumulative_all_time_impact_no_year_selector() -> None:
     html_single = generate_interactive_html_report(
         opt_result, summary, lang="en", story_context=ctx_single
     )
+    assert "impact-year-pill" not in html_single
     impact_single = html_single.split('id="ch-impact"', 1)[1].split("</section>", 1)[0]
-    pills_single = re.findall(r'class="impact-year-pill">([^<]+)</span>', impact_single)
-    assert len(pills_single) == 6
-    assert all(p == "2026" for p in pills_single)
     assert "4,464.00 kWh" in impact_single
 
 
