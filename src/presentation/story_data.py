@@ -40,9 +40,18 @@ YEAR_PALETTE: Final[tuple[str, ...]] = (
     "#0E7490",
 )
 
+SOLAR_YEAR_PALETTE: Final[tuple[str, ...]] = (
+    "#9A3412",  # Burnt Sienna / Solar Amber (WCAG AA)
+    "#047857",  # Deep Emerald (WCAG AA)
+    "#6D28D9",  # Deep Violet (WCAG AA)
+    "#9D174D",  # Deep Rose (WCAG AA)
+    "#C2410C",  # Deep Terracotta (WCAG AA)
+    "#3F6212",  # Olive Moss (WCAG AA)
+)
+
 POINT_SHAPES: Final[tuple[str, ...]] = ("circle", "square", "diamond", "triangle")
 
-STROKE_DASHES: Final[tuple[str, ...]] = ("", "6 4", "2 3", "10 4 2 4")
+STROKE_DASHES: Final[tuple[str, ...]] = ("",)
 
 
 def parse_month_int(m_str: str) -> int:
@@ -103,6 +112,8 @@ class GenerationHistoryData:
     by_year: dict[int, MonthlySeriesYear]
     solar_hours_demand_by_month: list[float | None]
     telemetry_anomaly_hours: int = 0
+    reference_year: int | None = None
+    reference_year_is_complete: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -557,6 +568,18 @@ def _empty_series_year(year: int) -> MonthlySeriesYear:
     )
 
 
+def _select_reference_year(
+    years: list[int],
+    series_map: dict[int, MonthlySeriesYear],
+) -> tuple[int, bool]:
+    """Select the latest complete 12-month year, or fall back to the most complete/recent year."""
+    full_years = [y for y in years if series_map[y].complete_months_count == 12]
+    if full_years:
+        return max(full_years), True
+    ref_year = max(years, key=lambda y: (series_map[y].complete_months_count, y))
+    return ref_year, False
+
+
 def _fallback_year_from_summary(ingestion_summary: IngestionSummary) -> int:
     """Parse fallback calendar year from IngestionSummary start_time."""
     raw = str(getattr(ingestion_summary, "start_time", "") or "").strip()
@@ -764,15 +787,7 @@ def _build_consumption_history(
                 )
             }
 
-    full_years = [y for y in years if community_series[y].complete_months_count == 12]
-    ref_year_is_complete = bool(full_years)
-    if full_years:
-        ref_year = max(full_years)
-    else:
-        ref_year = max(
-            years,
-            key=lambda y: (community_series[y].complete_months_count, y),
-        )
+    ref_year, ref_year_is_complete = _select_reference_year(years, community_series)
 
     return ConsumptionHistoryData(
         years=years,
@@ -883,11 +898,14 @@ def _build_generation_history(
                 unique_hours=("_ts_code", "nunique"),
             )
             by_year = _series_map_from_grouped(grouped, years)
+            ref_year, ref_year_is_complete = _select_reference_year(years, by_year)
             return GenerationHistoryData(
                 years=years,
                 by_year=by_year,
                 solar_hours_demand_by_month=solar_demand_by_month,
                 telemetry_anomaly_hours=telemetry_anomaly_hours,
+                reference_year=ref_year,
+                reference_year_is_complete=ref_year_is_complete,
             )
 
     fallback_year = _fallback_year_from_summary(ingestion_summary)
@@ -911,19 +929,24 @@ def _build_generation_history(
         total_gen += val
         complete_cnt += 1
 
+    fallback_by_year = {
+        fallback_year: MonthlySeriesYear(
+            year=fallback_year,
+            values=vals,
+            statuses=statuses,
+            days=days,
+            annual_total_kwh=round(total_gen, 2),
+            complete_months_count=complete_cnt,
+        )
+    }
+    ref_year, ref_year_is_complete = _select_reference_year([fallback_year], fallback_by_year)
     return GenerationHistoryData(
         years=[fallback_year],
-        by_year={
-            fallback_year: MonthlySeriesYear(
-                year=fallback_year,
-                values=vals,
-                statuses=statuses,
-                days=days,
-                annual_total_kwh=round(total_gen, 2),
-                complete_months_count=complete_cnt,
-            )
-        },
+        by_year=fallback_by_year,
         solar_hours_demand_by_month=solar_demand_by_month,
+        telemetry_anomaly_hours=telemetry_anomaly_hours,
+        reference_year=ref_year,
+        reference_year_is_complete=ref_year_is_complete,
     )
 
 
@@ -1754,6 +1777,7 @@ def story_context_to_json_payload(
     return {
         "cups": cups_meta,
         "year_palette": list(YEAR_PALETTE),
+        "solar_year_palette": list(SOLAR_YEAR_PALETTE),
         "shapes": list(POINT_SHAPES),
         "dashes": list(STROKE_DASHES),
         "consumption": {
@@ -1769,6 +1793,8 @@ def story_context_to_json_payload(
         },
         "generation": {
             "years": gen.years,
+            "reference_year": gen.reference_year,
+            "reference_year_is_complete": gen.reference_year_is_complete,
             "by_year": {str(y): _serialize_series(s) for y, s in gen.by_year.items()},
             "solar_hours_demand_by_month": gen.solar_hours_demand_by_month,
             "telemetry_anomaly_hours": gen.telemetry_anomaly_hours,

@@ -334,6 +334,7 @@ STORY_CSS_STYLES: Final[str] = """
         .chapter-title { font-size: 1.45rem; font-weight: 800; letter-spacing: -0.015em; margin-bottom: 0.45rem; }
         .chapter-intro { color: var(--text-muted); max-width: 78ch; font-size: 0.96rem; }
         .sub-title { font-size: 1.12rem; font-weight: 700; margin-bottom: 0.85rem; }
+        .sub-desc { font-size: 0.88rem; color: var(--text-muted); margin-bottom: 0.75rem; }
         .subsection { margin-top: 1.85rem; padding-top: 1.6rem; border-top: 1px solid var(--border-subtle); }
 
         /* Callouts & Diagrams */
@@ -626,6 +627,47 @@ STORY_CSS_STYLES: Final[str] = """
         .chart-col:hover .crosshair-line,
         .chart-col:focus .crosshair-line,
         .chart-col.is-synced-hover .crosshair-line { opacity: 0.85; }
+        .chart-pt { transition: stroke-width 0.14s ease, filter 0.14s ease; pointer-events: none; }
+        .chart-pt.is-synced-hover { stroke-width: 3.4px; filter: drop-shadow(0 0 4px rgba(3, 105, 161, 0.55)); }
+        .share-seg { transition: fill-opacity 0.16s ease; }
+        .share-seg-lbl { font-size: 10px; font-weight: 700; fill: #ffffff; pointer-events: none; font-family: var(--font-sans); }
+        .legend-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-subtle);
+            color: var(--text-main);
+            border-radius: 999px;
+            padding: 0.28rem 0.68rem;
+            font-size: 0.8rem;
+            font-weight: 600;
+            font-family: inherit;
+            cursor: pointer;
+            transition: opacity 0.15s, border-color 0.15s, background 0.15s;
+        }
+        .legend-btn:hover { background: var(--bg-card-hover); border-color: var(--border-strong); }
+        .legend-btn.is-active { border-color: var(--accent-demand); background: var(--bg-surface); box-shadow: 0 0 0 1px var(--accent-demand); }
+        .legend-btn.is-dimmed { opacity: 0.45; }
+        .impact-partial-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.25rem 0.65rem;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            background: rgba(154, 52, 18, 0.12);
+            color: var(--accent-solar);
+            border: 1px solid rgba(154, 52, 18, 0.32);
+        }
+        [data-theme="dark"] .impact-partial-badge {
+            background: rgba(251, 191, 36, 0.14);
+            border-color: rgba(251, 191, 36, 0.38);
+        }
+        [data-theme="high-contrast"] .impact-partial-badge {
+            background: #141414;
+            border-color: #ffd43b;
+        }
 
         /* Chapter 5 Environmental & Real-World Impact Cards */
         .impact-cards-grid {
@@ -756,10 +798,30 @@ STORY_CSS_STYLES: Final[str] = """
         .title-with-pill { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; margin-bottom: 0.35rem; }
         .hourly-kpi-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+            grid-template-columns: repeat(4, minmax(0, 1fr));
             gap: 0.9rem;
-            margin: 1.15rem 0 1.35rem;
+            margin: 1.15rem 0 0.9rem;
         }
+        @media (max-width: 960px) { .hourly-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 560px) { .hourly-kpi-grid { grid-template-columns: 1fr; } }
+        .hourly-uplift-banner {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding: 0.9rem 1.15rem;
+            margin-bottom: 1.15rem;
+            border-radius: var(--radius-md);
+            background: var(--bg-surface);
+            border: 1px solid var(--accent-demand);
+        }
+        .hourly-uplift-metrics {
+            display: flex;
+            align-items: center;
+            gap: 0.65rem;
+        }
+        .hourly-uplift-metrics .hourly-kpi-val { margin: 0; font-size: 1.35rem; }
         .hourly-kpi-card {
             background: var(--bg-surface);
             border: 1px solid var(--border-subtle);
@@ -895,6 +957,10 @@ STORY_CSS_STYLES: Final[str] = """
             z-index: 2000;
             max-width: 310px;
         }
+        [data-theme="dark"] #tooltip {
+            background: #1e293b;
+            border-color: rgba(148, 163, 184, 0.35);
+        }
 
         footer { margin-top: 2.5rem; text-align: center; color: var(--text-dim); font-size: 0.84rem; }
 
@@ -908,7 +974,7 @@ STORY_CSS_STYLES: Final[str] = """
             .chart-controls-row, .subcontrols-bar, .cups-jump-btn .jump-arrow { display: none !important; }
             .container { max-width: 100%; padding: 0; }
             .story-section, .story-hero, .impact-card,
-            .chart-card-box, .spotlight-grid, .hourly-kpi-grid, .glossary-card,
+            .chart-card-box, .spotlight-grid, .hourly-kpi-grid, .hourly-uplift-banner, .glossary-card,
             .fake-zero-box, .chart-data-details {
                 box-shadow: none !important;
                 border: 1px solid #cbd5e1 !important;

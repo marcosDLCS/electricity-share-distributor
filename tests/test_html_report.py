@@ -220,14 +220,20 @@ def test_generate_interactive_html_report_structure() -> None:
     assert "Petrol Saved" in html_en
     assert "Short-Haul Flights Offset" in html_en
 
-    # Chapter 6: Didactic sharing story, spotlight, monthly chart with legend, and 4-way progression
+    # Chapter 6: Didactic sharing story, spotlight, 12-month solar split, monthly chart, and 4-way progression
     assert "chart-monthly-svg" in html_en
     assert "monthly-balance-legend" in html_en
-    assert "Solar Generation (amber)" in html_en
-    assert "Community Demand (blue)" in html_en
-    assert "Collective Self-Consumption (green)" in html_en
+    assert "Solar Generation" in html_en
+    assert "Community Demand" in html_en
+    assert "Collective Self-Consumption" in html_en
+    assert "Solar Generation (amber)" not in html_en
+    assert "monthly-shares-subsection" in html_en
+    assert "monthly-shares-chart-svg" in html_en
+    assert "shares-chart-legend" in html_en
+    assert "shares-data-details" in html_en
     assert "spotlight-grid" in html_en
     assert "section-hourly-prevision" in html_en
+    assert "hourly-uplift-banner" in html_en
     assert "TED/1247/2021" in html_en
     assert "No Share (Single CUPS)" in html_en
     assert "Monthly Share (RD 244/2019)" in html_en
@@ -237,7 +243,7 @@ def test_generate_interactive_html_report_structure() -> None:
     assert "No Collective Share (Single CUPS)" in html_en
     assert "Fixed Monthly Share (RD 244/2019)" in html_en
     assert "Fortnight Share (24 Half-Month Periods)" in html_en
-    assert "Dynamic Hourly Share (Orden TED/1247/2021)" in html_en
+    assert "Dynamic Hourly Share (Order TED/1247/2021)" in html_en
     assert "prev-uplift-impact" in html_en
 
     # Chapter 7: Plain-language Glossary (renumbered after Impact chapter; 12 cards + localized links)
@@ -294,9 +300,10 @@ def test_generate_interactive_html_report_structure() -> None:
     assert "es.wikipedia.org/wiki/Kilovatio_hora" in html_es
     assert html_es.count('class="glossary-card"') == 12
     assert "Cuánta electricidad producen nuestras placas" in html_es
-    assert "Producción solar (ámbar)" in html_es
-    assert "Demanda comunitaria (azul)" in html_es
-    assert "Autoconsumo colectivo (verde)" in html_es
+    assert "Producción solar" in html_es
+    assert "Demanda comunitaria" in html_es
+    assert "Autoconsumo colectivo" in html_es
+    assert "Producción solar (ámbar)" not in html_es
     assert "Sin reparto (1 solo CUPS)" in html_es
     assert "Reparto mensual (RD 244/2019)" in html_es
     assert "Reparto quincenal (24 quincenas)" in html_es
@@ -1395,7 +1402,7 @@ def test_html_report_impact_chapter_no_hero_pills_and_wcag_a11y() -> None:
         ),
         (
             "es",
-            "Qué Significa Nuestra Energía Solar en la Vida Real",
+            "Qué significa nuestra energía solar en la vida real",
             "Árboles maduros equivalentes",
             "Ver tabla de datos accesible",
         ),
@@ -1415,13 +1422,14 @@ def test_html_report_impact_chapter_no_hero_pills_and_wcag_a11y() -> None:
             "cons-data-details",
             "weather-data-details",
             "gen-data-details",
+            "shares-data-details",
             "monthly-balance-details",
         ):
             assert details_id in html_doc
         assert expected_tbl_lbl in html_doc
 
-        assert 'id="patDem"' in html_doc
-        assert 'id="patSc"' in html_doc
+        assert 'id="patDem"' not in html_doc
+        assert 'id="patSc"' not in html_doc
         assert "renderLegendSwatchSvg" in html_doc
         assert "syncCrosshair" in html_doc
         assert "clearCrosshair" in html_doc
@@ -1484,3 +1492,99 @@ def test_story_favicon_svg_is_valid_offline_vector() -> None:
     encoded_body = STORY_FAVICON_DATA_URI.removeprefix("data:image/svg+xml,")
     assert not any(ch in encoded_body for ch in ("#", "<", ">", '"'))
     assert unquote(encoded_body) == STORY_FAVICON_SVG
+
+
+def test_solid_lines_hollow_incomplete_dots_and_conditional_legends() -> None:
+    """Verify all data lines are solid, incomplete months mark only the dot, and legends stay minimal."""
+    from src.presentation.story_data import SOLAR_YEAR_PALETTE, STROKE_DASHES
+
+    assert STROKE_DASHES == ("",)
+    assert SOLAR_YEAR_PALETTE[0] != "#0369a1"
+    for hex_col in SOLAR_YEAR_PALETTE:
+        for bg_hex in ("#ffffff", "#f3f1ea"):
+            ratio = _wcag_contrast_ratio(hex_col, bg_hex)
+            assert ratio >= 4.5, f"Solar palette {hex_col} vs {bg_hex}: {ratio:.2f}"
+
+    opt_result, summary = _create_mock_optimization_result()
+    html_doc = generate_interactive_html_report(opt_result, summary, lang="en")
+    script_section = html_doc.split("<script>", 1)[1]
+
+    # No dashed-line overrides for incomplete months and no extra dashed halo ring
+    assert "incSeg ? '5 4'" not in script_section
+    assert 'r="7.5"' not in script_section
+    assert "hasIncompleteStatus" in script_section
+    assert "renderIncompleteDotLegendSwatch" in script_section
+    assert "t.legend_complete" not in script_section
+    # Only the optional daylight demand reference overlay uses forceDash
+    assert "forceDash: '6 4'" in script_section
+    # Subtle single-series gradient fill & hover dot highlight
+    assert "linearGradient" in script_section
+    assert "chart-pt chart-pt-inc" in script_section
+
+
+def test_chapter5_reference_year_and_partial_badge() -> None:
+    """Chapter 5 defaults to the latest complete solar year and exposes a standalone year selector."""
+    import calendar
+    import re
+
+    import pandas as pd
+
+    from src.presentation.story_data import build_story_context
+
+    opt_result, summary = _create_mock_optimization_result()
+
+    # Case 1: Complete 2025 + partial 2026 -> defaults to 2025
+    gen_rows: list[dict[str, object]] = []
+    for m in range(1, 13):
+        n_days = calendar.monthrange(2025, m)[1]
+        for ts in _build_hourly_timestamps(2025, m, n_days):
+            gen_rows.append({"timestamp": ts, "generation": 5.0})
+    for ts in _build_hourly_timestamps(2026, 1, 31):
+        gen_rows.append({"timestamp": ts, "generation": 6.0})
+
+    ctx = build_story_context(opt_result, summary, generation_df=pd.DataFrame(gen_rows))
+    assert ctx.generation_history.reference_year == 2025
+    assert ctx.generation_history.reference_year_is_complete is True
+
+    html_doc = generate_interactive_html_report(opt_result, summary, lang="en", story_context=ctx)
+    assert 'id="impact-subcontrols"' in html_doc
+    assert "setImpactYear" in html_doc
+    impact_section = html_doc.split('id="ch-impact"', 1)[1].split("</section>", 1)[0]
+    pills = re.findall(r'class="impact-year-pill">([^<]+)</span>', impact_section)
+    assert len(pills) == 6
+    assert all(p == "2025" for p in pills)
+
+    # Case 2: Only partial year 2026 -> reference_year_is_complete is False
+    partial_rows = [
+        {"timestamp": ts, "generation": 6.0} for ts in _build_hourly_timestamps(2026, 1, 31)
+    ]
+    ctx_partial = build_story_context(opt_result, summary, generation_df=pd.DataFrame(partial_rows))
+    assert ctx_partial.generation_history.reference_year == 2026
+    assert ctx_partial.generation_history.reference_year_is_complete is False
+
+
+def test_audit_fixes_ch2_ch3_and_ch6_solar_split_chart() -> None:
+    """Verify Ch.2 callout/compare stats, Ch.3 day-types table/year selector, and Ch.6 12-month split chart."""
+    opt_result, summary = _create_mock_optimization_result()
+    html_en = generate_interactive_html_report(opt_result, summary, lang="en")
+    script_section = html_en.split("<script>", 1)[1]
+
+    # Ch.2 callout wraps inline elements inside <p> and Compare Services has aggregate stats
+    assert 'consIns.innerHTML = `<span aria-hidden="true">💡</span><p>' in script_section
+    assert "stat_compare_total" in script_section
+    assert "stat_monthly_avg" in script_section
+
+    # Ch.3 Day Types uses single-year selector and dedicated day-counts table
+    assert "setWeatherDaysYear" in script_section
+    assert "renderWeatherDaysDataTable" in script_section
+
+    # Ch.6 12-month solar split chart + 4-card + uplift banner, without legacy forbidden IDs
+    assert 'id="monthly-shares-chart-svg"' in html_en
+    assert 'id="shares-chart-legend"' in html_en
+    assert "toggleSharesHighlight" in script_section
+    assert "showSharesTooltip" in script_section
+    assert 'class="hourly-uplift-banner"' in html_en
+    assert 'id="ch-tables"' not in html_en
+    assert "matrixTable" not in html_en
+    assert "fortnightTable" not in html_en
+    assert 'id="sim-box"' not in html_en

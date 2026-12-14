@@ -64,12 +64,6 @@ def render_monthly_balance_svg(
         '    <stop offset="0%" stop-color="#047857" stop-opacity="0.98"/>',
         '    <stop offset="100%" stop-color="#065f46" stop-opacity="0.74"/>',
         "  </linearGradient>",
-        '  <pattern id="patDem" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">',
-        '    <line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,255,255,0.34)" stroke-width="2"/>',
-        "  </pattern>",
-        '  <pattern id="patSc" width="6" height="6" patternUnits="userSpaceOnUse">',
-        '    <circle cx="3" cy="3" r="1.15" fill="rgba(255,255,255,0.42)"/>',
-        "  </pattern>",
         "</defs>",
     ]
 
@@ -133,19 +127,13 @@ def render_monthly_balance_svg(
             f'  <line x1="{cx:.1f}" y1="{pad_top}" x2="{cx:.1f}" y2="{pad_top + chart_h}" class="crosshair-line"/>'
         )
         svg_elements.append(
-            f'  <rect x="{x_gen:.1f}" y="{y_gen:.1f}" width="{bar_w:.1f}" height="{h_gen:.1f}" rx="3" fill="url(#gradGen)"/>'
+            f'  <rect x="{x_gen:.1f}" y="{y_gen:.1f}" width="{bar_w:.1f}" height="{h_gen:.1f}" rx="4" fill="url(#gradGen)"/>'
         )
         svg_elements.append(
-            f'  <rect x="{x_dem:.1f}" y="{y_dem:.1f}" width="{bar_w:.1f}" height="{h_dem:.1f}" rx="3" fill="url(#gradDem)"/>'
+            f'  <rect x="{x_dem:.1f}" y="{y_dem:.1f}" width="{bar_w:.1f}" height="{h_dem:.1f}" rx="4" fill="url(#gradDem)"/>'
         )
         svg_elements.append(
-            f'  <rect x="{x_dem:.1f}" y="{y_dem:.1f}" width="{bar_w:.1f}" height="{h_dem:.1f}" rx="3" fill="url(#patDem)"/>'
-        )
-        svg_elements.append(
-            f'  <rect x="{x_sc:.1f}" y="{y_sc:.1f}" width="{bar_w:.1f}" height="{h_sc:.1f}" rx="3" fill="url(#gradSc)"/>'
-        )
-        svg_elements.append(
-            f'  <rect x="{x_sc:.1f}" y="{y_sc:.1f}" width="{bar_w:.1f}" height="{h_sc:.1f}" rx="3" fill="url(#patSc)"/>'
+            f'  <rect x="{x_sc:.1f}" y="{y_sc:.1f}" width="{bar_w:.1f}" height="{h_sc:.1f}" rx="4" fill="url(#gradSc)"/>'
         )
         svg_elements.append(
             f'  <text x="{cx:.1f}" y="{height - pad_bottom + 22}" text-anchor="middle" class="x-label" data-month="{m_2d}">{escape(m_name)}</text>'
@@ -354,7 +342,11 @@ def render_impact_comparison_cards(
     """Render 6 transparent real-world & emissions comparison cards for Chapter 5."""
     gen_hist = ctx.generation_history
     if gen_hist.years:
-        focus_yr = gen_hist.years[-1]
+        focus_yr = (
+            gen_hist.reference_year
+            if gen_hist.reference_year in gen_hist.by_year
+            else gen_hist.years[-1]
+        )
         yr_label = str(focus_yr)
         yr_series = gen_hist.by_year.get(focus_yr)
         total_kwh = (

@@ -31,6 +31,9 @@ STORY_SCRIPT_BODY: Final[str] = """
         let genOverlayDemand = false;
         let weatherMetric = 'temp';
         let weatherSelectedYears = [];
+        let weatherDaysYear = '';
+        let impactSelectedYear = '';
+        let sharesHighlightCups = '';
 
         function escapeHtml(val) {
             return String(val ?? '')
@@ -88,6 +91,14 @@ STORY_SCRIPT_BODY: Final[str] = """
             return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}"`;
         }
 
+        function hasIncompleteStatus(seriesList) {
+            return (seriesList || []).some(s => (s.statuses || []).includes('incomplete'));
+        }
+
+        function renderIncompleteDotLegendSwatch() {
+            return `<svg class="legend-svg-swatch" width="16" height="14" viewBox="0 0 16 14" aria-hidden="true"><circle cx="8" cy="7" r="4.3" fill="var(--bg-surface)" stroke="var(--text-muted)" stroke-width="2.3"/></svg>`;
+        }
+
         function renderLineChartSvg(svgId, seriesList, options) {
             const svg = document.getElementById(svgId);
             if (!svg) return;
@@ -115,8 +126,14 @@ STORY_SCRIPT_BODY: Final[str] = """
 
             svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
             const yMax = niceCeiling(Math.max.apply(null, allNums.concat([1])));
-            const isHc = document.documentElement.getAttribute('data-theme') === 'high-contrast';
             const parts = [];
+
+            const primarySeries = seriesList.filter(s => !s.isReference);
+            const singleAreaColor = primarySeries.length === 1 && seriesList.length === 1 ? primarySeries[0].color : null;
+            const gradId = `area-${svgId}`;
+            if (singleAreaColor) {
+                parts.push(`<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${singleAreaColor}" stop-opacity="0.18"/><stop offset="100%" stop-color="${singleAreaColor}" stop-opacity="0.01"/></linearGradient></defs>`);
+            }
 
             for (let tier = 0; tier <= 4; tier++) {
                 const tv = (yMax / 4) * tier;
@@ -127,20 +144,41 @@ STORY_SCRIPT_BODY: Final[str] = """
 
             const xOf = mIdx => padL + mIdx * slotW + slotW / 2;
             const yOf = val => padT + chartH - (Number(val) / yMax) * chartH;
+            const yBase = padT + chartH;
+
+            if (singleAreaColor) {
+                const vals0 = primarySeries[0].values || [];
+                let segStart = -1;
+                for (let i = 0; i <= 12; i++) {
+                    const hasVal = i < 12 && vals0[i] !== null && vals0[i] !== undefined;
+                    if (hasVal && segStart < 0) {
+                        segStart = i;
+                    } else if (!hasVal && segStart >= 0) {
+                        const segEnd = i - 1;
+                        if (segEnd > segStart) {
+                            const pts = [];
+                            for (let k = segStart; k <= segEnd; k++) {
+                                pts.push(`${xOf(k).toFixed(1)},${yOf(vals0[k]).toFixed(1)}`);
+                            }
+                            pts.push(`${xOf(segEnd).toFixed(1)},${yBase.toFixed(1)}`);
+                            pts.push(`${xOf(segStart).toFixed(1)},${yBase.toFixed(1)}`);
+                            parts.push(`<polygon points="${pts.join(' ')}" fill="url(#${gradId})"/>`);
+                        }
+                        segStart = -1;
+                    }
+                }
+            }
 
             seriesList.forEach((s, sIdx) => {
                 const shape = STORY_DATA.shapes[sIdx % STORY_DATA.shapes.length];
-                const baseDash = s.forceDash || STORY_DATA.dashes[sIdx % STORY_DATA.dashes.length];
+                const dash = s.forceDash || '';
                 const vals = s.values || [];
                 const stats = s.statuses || [];
 
                 for (let i = 0; i < 11; i++) {
                     if (vals[i] === null || vals[i] === undefined || vals[i + 1] === null || vals[i + 1] === undefined) continue;
-                    const incSeg = stats[i] === 'incomplete' || stats[i + 1] === 'incomplete';
-                    const dash = incSeg ? '5 4' : baseDash;
-                    const op = incSeg ? '0.78' : '0.95';
                     const dashAttr = dash ? ` stroke-dasharray="${dash}"` : '';
-                    parts.push(`<line x1="${xOf(i).toFixed(1)}" y1="${yOf(vals[i]).toFixed(1)}" x2="${xOf(i + 1).toFixed(1)}" y2="${yOf(vals[i + 1]).toFixed(1)}" stroke="${s.color}" stroke-width="2.8" stroke-linecap="round" stroke-opacity="${op}"${dashAttr}/>`);
+                    parts.push(`<line x1="${xOf(i).toFixed(1)}" y1="${yOf(vals[i]).toFixed(1)}" x2="${xOf(i + 1).toFixed(1)}" y2="${yOf(vals[i + 1]).toFixed(1)}" stroke="${s.color}" stroke-width="2.8" stroke-linecap="round" stroke-opacity="0.95"${dashAttr}/>`);
                 }
 
                 for (let i = 0; i < 12; i++) {
@@ -149,12 +187,10 @@ STORY_SCRIPT_BODY: Final[str] = """
                     const cy = yOf(vals[i]);
                     const isInc = stats[i] === 'incomplete';
                     const fill = isInc ? 'var(--bg-surface)' : s.color;
-                    const strokeW = isInc ? '2.5' : '1.6';
+                    const strokeW = isInc ? '2.6' : '1.8';
                     const strokeCol = isInc ? s.color : 'var(--bg-surface)';
-                    if (isInc) {
-                        parts.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="7.5" fill="none" stroke="var(--accent-solar)" stroke-width="1.4" stroke-dasharray="2 2"/>`);
-                    }
-                    parts.push(`${markerPath(shape, cx, cy, isInc ? 4.8 : 4.6)} fill="${fill}" stroke="${strokeCol}" stroke-width="${strokeW}"/>`);
+                    const ptCls = isInc ? 'chart-pt chart-pt-inc' : 'chart-pt';
+                    parts.push(`${markerPath(shape, cx, cy, isInc ? 5.0 : 4.6)} class="${ptCls}" data-month-idx="${i}" fill="${fill}" stroke="${strokeCol}" stroke-width="${strokeW}"/>`);
                 }
             });
 
@@ -216,7 +252,7 @@ STORY_SCRIPT_BODY: Final[str] = """
 
         function getActiveGenerationSeries() {
             const gen = STORY_DATA.generation;
-            const palette = STORY_DATA.year_palette;
+            const palette = STORY_DATA.solar_year_palette || STORY_DATA.year_palette;
             const yrs = genSelectedYears.length ? genSelectedYears : [String(gen.years[gen.years.length - 1] || '')];
             const out = yrs.map((yr, idx) => {
                 const yrObj = gen.by_year[yr] || { values: [], statuses: [], days: [], annual_total_kwh: 0 };
@@ -237,7 +273,7 @@ STORY_SCRIPT_BODY: Final[str] = """
                     key: 'solar_dem',
                     label: t.gen_legend_demand,
                     color: '#0369a1',
-                    forceDash: '4 4',
+                    forceDash: '6 4',
                     values: gen.solar_hours_demand_by_month,
                     statuses: gen.solar_hours_demand_by_month.map(v => v === null ? 'no_data' : 'complete'),
                     days: [],
@@ -249,7 +285,7 @@ STORY_SCRIPT_BODY: Final[str] = """
             return out;
         }
 
-        function renderSeriesStats(containerId, seriesList, isGen) {
+        function renderSeriesStats(containerId, seriesList, isGen, isCompare) {
             const box = document.getElementById(containerId);
             if (!box) return;
             const t = I18N[currentLang] || I18N.en;
@@ -257,26 +293,90 @@ STORY_SCRIPT_BODY: Final[str] = """
             const focus = primaryList[primaryList.length - 1];
             if (!focus) { box.innerHTML = ''; return; }
 
+            const mName = idx => idx < 0 ? '—' : ((t.months && t.months[String(idx + 1).padStart(2, '0')]) || '');
+
+            if (isCompare) {
+                let combinedTotal = 0;
+                let topSeries = primaryList[0];
+                let topSum = -1;
+                const monthSums = new Array(12).fill(0);
+                const monthHasData = new Array(12).fill(false);
+
+                primaryList.forEach(s => {
+                    let sSum = 0;
+                    (s.values || []).forEach((v, idx) => {
+                        if (v === null || v === undefined) return;
+                        const num = Number(v);
+                        sSum += num;
+                        monthSums[idx] += num;
+                        monthHasData[idx] = true;
+                    });
+                    combinedTotal += sSum;
+                    if (sSum > topSum) {
+                        topSum = sSum;
+                        topSeries = s;
+                    }
+                });
+
+                let peakIdx = -1;
+                let peakVal = -Infinity;
+                for (let i = 0; i < 12; i++) {
+                    if (monthHasData[i] && monthSums[i] > peakVal) {
+                        peakVal = monthSums[i];
+                        peakIdx = i;
+                    }
+                }
+                const topShare = combinedTotal > 0 ? (topSum / combinedTotal) * 100 : 0;
+                const totalCupsCount = (STORY_DATA.cups || []).length || primaryList.length;
+
+                box.innerHTML = `
+                    <div class="stat-chip"><div class="stat-chip-label">${escapeHtml(t.stat_compare_total)} (${escapeHtml(consCompareYear)})</div><div class="stat-chip-val">${escapeHtml(fmtKwh(combinedTotal))}</div></div>
+                    <div class="stat-chip"><div class="stat-chip-label">${escapeHtml(t.stat_compare_top)}</div><div class="stat-chip-val">${escapeHtml(topSeries.label)} · ${topShare.toFixed(1)}%</div></div>
+                    <div class="stat-chip"><div class="stat-chip-label">${escapeHtml(t.stat_peak_month)}</div><div class="stat-chip-val">${escapeHtml(mName(peakIdx))} · ${peakIdx >= 0 ? escapeHtml(fmtKwh(peakVal)) : '—'}</div></div>
+                    <div class="stat-chip"><div class="stat-chip-label">${escapeHtml(t.stat_compare_count)}</div><div class="stat-chip-val">${primaryList.length} / ${totalCupsCount}</div></div>
+                `;
+                return;
+            }
+
             let totalSum = 0;
             let bestIdx = -1;
             let bestVal = -Infinity;
-            let lowIdx = -1;
-            let lowVal = Infinity;
+            let lowCompIdx = -1;
+            let lowCompVal = Infinity;
+            let lowAnyIdx = -1;
+            let lowAnyVal = Infinity;
+            let completeSum = 0;
+            let completeCount = 0;
+            let observedCount = 0;
+            const fStatuses = focus.statuses || [];
+
             (focus.values || []).forEach((v, idx) => {
                 if (v === null || v === undefined) return;
                 const num = Number(v);
                 totalSum += num;
+                observedCount += 1;
                 if (num > bestVal) { bestVal = num; bestIdx = idx; }
-                if (num < lowVal) { lowVal = num; lowIdx = idx; }
+                if (num < lowAnyVal) { lowAnyVal = num; lowAnyIdx = idx; }
+                if (fStatuses[idx] === 'complete') {
+                    completeSum += num;
+                    completeCount += 1;
+                    if (num < lowCompVal) { lowCompVal = num; lowCompIdx = idx; }
+                }
             });
 
-            const mName = idx => idx < 0 ? '—' : ((t.months && t.months[String(idx + 1).padStart(2, '0')]) || '');
+            const lowIdx = lowCompIdx >= 0 ? lowCompIdx : lowAnyIdx;
+            const lowVal = lowCompIdx >= 0 ? lowCompVal : lowAnyVal;
+            const lowIncSuffix = (lowCompIdx < 0 && lowAnyIdx >= 0 && fStatuses[lowAnyIdx] === 'incomplete') ? ` ${t.tip_inc_badge}` : '';
+
             const lblTot = isGen ? t.gen_stat_total : t.stat_selected_total;
             const lblPeak = isGen ? t.gen_stat_peak : t.stat_peak_month;
             const lblLow = isGen ? t.gen_stat_low : t.stat_low_month;
             const lblYoy = isGen ? t.gen_stat_yoy : t.stat_yoy_delta;
 
-            let yoyVal = '—';
+            let fourthLbl = t.stat_monthly_avg;
+            let fourthVal = completeCount > 0
+                ? fmtKwh(completeSum / completeCount)
+                : (observedCount > 0 ? fmtKwh(totalSum / observedCount) : '—');
             if (primaryList.length >= 2 && primaryList[0].isYearCompare) {
                 const s0 = primaryList[0];
                 const s1 = primaryList[primaryList.length - 1];
@@ -291,21 +391,22 @@ STORY_SCRIPT_BODY: Final[str] = """
                 if (sum0 > 0) {
                     const diff = sum1 - sum0;
                     const pct = (diff / sum0) * 100;
-                    yoyVal = `${diff >= 0 ? '+' : ''}${pct.toFixed(1)}% (${s0.key}→${s1.key})`;
+                    fourthLbl = lblYoy;
+                    fourthVal = `${diff >= 0 ? '+' : ''}${pct.toFixed(1)}% (${s0.key}→${s1.key})`;
                 }
             }
 
             box.innerHTML = `
                 <div class="stat-chip"><div class="stat-chip-label">${escapeHtml(lblTot)} (${escapeHtml(focus.label)})</div><div class="stat-chip-val">${escapeHtml(fmtKwh(totalSum))}</div></div>
                 <div class="stat-chip"><div class="stat-chip-label">${escapeHtml(lblPeak)}</div><div class="stat-chip-val">${escapeHtml(mName(bestIdx))} · ${bestIdx >= 0 ? escapeHtml(fmtKwh(bestVal)) : '—'}</div></div>
-                <div class="stat-chip"><div class="stat-chip-label">${escapeHtml(lblLow)}</div><div class="stat-chip-val">${escapeHtml(mName(lowIdx))} · ${lowIdx >= 0 ? escapeHtml(fmtKwh(lowVal)) : '—'}</div></div>
-                <div class="stat-chip"><div class="stat-chip-label">${escapeHtml(lblYoy)}</div><div class="stat-chip-val">${escapeHtml(yoyVal)}</div></div>
+                <div class="stat-chip"><div class="stat-chip-label">${escapeHtml(lblLow)}</div><div class="stat-chip-val">${escapeHtml(mName(lowIdx))} · ${lowIdx >= 0 ? escapeHtml(fmtKwh(lowVal) + lowIncSuffix) : '—'}</div></div>
+                <div class="stat-chip"><div class="stat-chip-label">${escapeHtml(fourthLbl)}</div><div class="stat-chip-val">${escapeHtml(fourthVal)}</div></div>
             `;
         }
 
         function renderLegendSwatchSvg(series, sIdx) {
             const shape = STORY_DATA.shapes[sIdx % STORY_DATA.shapes.length];
-            const dash = series.forceDash || STORY_DATA.dashes[sIdx % STORY_DATA.dashes.length];
+            const dash = series.forceDash || '';
             const dashAttr = dash ? ` stroke-dasharray="${dash}"` : '';
             const marker = markerPath(shape, 12, 6, 3.2) + ` fill="${series.color}"/>`;
             return `<svg class="legend-svg-swatch" width="24" height="12" viewBox="0 0 24 12" aria-hidden="true"><line x1="1" y1="6" x2="23" y2="6" stroke="${series.color}" stroke-width="2.6"${dashAttr}/>${marker}</svg>`;
@@ -343,8 +444,9 @@ STORY_SCRIPT_BODY: Final[str] = """
             const items = seriesList.map((s, sIdx) =>
                 `<span class="legend-item">${renderLegendSwatchSvg(s, sIdx)}${escapeHtml(s.label)}</span>`
             );
-            items.push(`<span class="legend-item">● ${escapeHtml(t.legend_complete)}</span>`);
-            items.push(`<span class="legend-item">◌ ${escapeHtml(t.legend_incomplete)}</span>`);
+            if (hasIncompleteStatus(seriesList)) {
+                items.push(`<span class="legend-item">${renderIncompleteDotLegendSwatch()}${escapeHtml(t.legend_incomplete)}</span>`);
+            }
             box.innerHTML = items.join('');
         }
 
@@ -385,7 +487,7 @@ STORY_SCRIPT_BODY: Final[str] = """
             const series = getActiveConsumptionSeries();
             renderLineChartSvg('consumption-chart-svg', series, { chartType: 'cons' });
             renderChartLegend('cons-chart-legend', series);
-            renderSeriesStats('cons-chart-stats', series, false);
+            renderSeriesStats('cons-chart-stats', series, false, consMode === 'compare');
             renderAccessibleDataTable('cons-data-table-wrap', series, v => fmtKwh(v));
         }
 
@@ -463,18 +565,51 @@ STORY_SCRIPT_BODY: Final[str] = """
             box.innerHTML = `<p>${html}</p>`;
         }
 
-        function renderGenImpactStrip(seriesList) {
+        function setImpactYear(yr) {
+            impactSelectedYear = yr;
+            renderImpactSection();
+        }
+
+        function renderImpactSection() {
+            const gen = STORY_DATA.generation || {};
+            const years = (gen.years || []).map(String);
+            const bar = document.getElementById('impact-subcontrols');
             const grid = document.getElementById('impact-cards-grid');
             if (!grid) return;
+
             const t = I18N[currentLang] || I18N.en;
-            const primary = seriesList.filter(s => !s.isReference);
-            const focus = primary[primary.length - 1];
-            if (!focus) { return; }
-            const totalSum = (focus.values || []).reduce((acc, v) => acc + (v !== null && v !== undefined ? Number(v) : 0), 0);
+            if (!years.length) {
+                if (bar) bar.style.display = 'none';
+                return;
+            }
+            if (!impactSelectedYear || !years.includes(impactSelectedYear)) {
+                impactSelectedYear = (gen.reference_year && years.includes(String(gen.reference_year)))
+                    ? String(gen.reference_year)
+                    : years[years.length - 1];
+            }
+            const yrObj = (gen.by_year && gen.by_year[impactSelectedYear]) || { values: [], complete_months_count: 0 };
+            const compCount = Number(yrObj.complete_months_count || 0);
+
+            if (bar) {
+                if (years.length > 1 || compCount < 12) {
+                    bar.style.display = 'flex';
+                    const yrBtns = years.map(y =>
+                        `<button type="button" class="pill-btn ${impactSelectedYear === y ? 'active' : ''}" data-yr="${escapeHtml(y)}" onclick="setImpactYear(this.getAttribute('data-yr'))">${escapeHtml(y)}</button>`
+                    ).join('');
+                    const partialBadge = compCount < 12
+                        ? `<span class="impact-partial-badge">${escapeHtml((t.impact_partial_tpl || '').replace('{n}', String(compCount)))}</span>`
+                        : '';
+                    bar.innerHTML = `<strong>${escapeHtml(t.impact_year_lbl)}:</strong> ${yrBtns}${partialBadge}`;
+                } else {
+                    bar.style.display = 'none';
+                }
+            }
+
+            const totalSum = (yrObj.values || []).reduce((acc, v) => acc + (v !== null && v !== undefined ? Number(v) : 0), 0);
             if (totalSum <= 0) { grid.innerHTML = ''; return; }
 
             const kwhStr = fmtKwh(totalSum);
-            const yrLbl = focus.label;
+            const yrLbl = impactSelectedYear;
             const homesYr = totalSum / 3300.0;
             const homesVal = homesYr >= 0.3
                 ? `${fmtNum(homesYr, 1)} ${t.gen_imp_homes_unit}`
@@ -513,9 +648,8 @@ STORY_SCRIPT_BODY: Final[str] = """
             const series = getActiveGenerationSeries();
             renderLineChartSvg('generation-chart-svg', series, { chartType: 'gen' });
             renderChartLegend('gen-chart-legend', series);
-            renderSeriesStats('gen-chart-stats', series, true);
+            renderSeriesStats('gen-chart-stats', series, true, false);
             updateGenDynamicInsight(series);
-            renderGenImpactStrip(series);
             renderAccessibleDataTable('gen-data-table-wrap', series, v => fmtKwh(v));
         }
 
@@ -632,6 +766,39 @@ STORY_SCRIPT_BODY: Final[str] = """
             });
         }
 
+        function getActiveWeatherDaysSeries() {
+            const w = STORY_DATA.weather;
+            if (!w || !w.has_data || !w.years || !w.years.length) return null;
+            const yrs = w.years.map(String);
+            const yr = (weatherDaysYear && yrs.includes(weatherDaysYear)) ? weatherDaysYear : yrs[yrs.length - 1];
+            const palette = STORY_DATA.year_palette;
+            const idx = Math.max(0, yrs.indexOf(yr));
+            const wObj = w.by_year[yr] || {};
+            return {
+                key: yr,
+                label: yr,
+                color: palette[idx % palette.length],
+                values: wObj.clear_sky_pct || [],
+                temp_min: wObj.temp_min || [],
+                temp_max: wObj.temp_max || [],
+                temp_avg: wObj.temp_avg || [],
+                clear_sky_pct: wObj.clear_sky_pct || [],
+                cloud_cover_pct: wObj.cloud_cover_pct || [],
+                monthly_sunny_days: wObj.monthly_sunny_days || [],
+                monthly_partly_days: wObj.monthly_partly_days || [],
+                monthly_cloudy_days: wObj.monthly_cloudy_days || [],
+                monthly_rainy_days: wObj.monthly_rainy_days || [],
+                statuses: wObj.statuses || [],
+                days: wObj.days || [],
+                meta: wObj
+            };
+        }
+
+        function setWeatherDaysYear(yr) {
+            weatherDaysYear = yr;
+            renderWeatherSection();
+        }
+
         function renderWeatherControls() {
             const bar = document.getElementById('weather-subcontrols');
             if (!bar) return;
@@ -643,13 +810,21 @@ STORY_SCRIPT_BODY: Final[str] = """
             }
             bar.style.display = 'flex';
             const years = w.years.map(String);
+            if (weatherMetric === 'days') {
+                const activeYr = (weatherDaysYear && years.includes(weatherDaysYear)) ? weatherDaysYear : years[years.length - 1];
+                const yrBtns = years.map(y =>
+                    `<button type="button" class="pill-btn ${activeYr === y ? 'active' : ''}" data-yr="${escapeHtml(y)}" onclick="setWeatherDaysYear(this.getAttribute('data-yr'))">${escapeHtml(y)}</button>`
+                ).join('');
+                bar.innerHTML = `<strong>${escapeHtml(t.lbl_year)}:</strong> ${yrBtns}`;
+                return;
+            }
             const yrBtns = years.map(y =>
                 `<button type="button" class="pill-btn ${weatherSelectedYears.includes(y) ? 'active' : ''}" data-yr="${escapeHtml(y)}" onclick="toggleWeatherYear(this.getAttribute('data-yr'))">${escapeHtml(y)}</button>`
             ).join('');
             bar.innerHTML = `<strong>${escapeHtml(t.lbl_years)}:</strong> ${yrBtns}`;
         }
 
-        function renderWeatherDaysSvg(seriesList) {
+        function renderWeatherDaysSvg(focusObj) {
             const svg = document.getElementById('weather-chart-svg');
             if (!svg) return;
             const t = I18N[currentLang] || I18N.en;
@@ -664,7 +839,7 @@ STORY_SCRIPT_BODY: Final[str] = """
             const slotW = chartW / 12;
             const barW = Math.min(34, slotW * 0.52);
 
-            const focus = seriesList[seriesList.length - 1];
+            const focus = focusObj;
             const hasAny = focus && (focus.statuses || []).some(st => st !== 'no_data');
             if (!focus || !hasAny) {
                 svg.setAttribute('viewBox', `0 0 ${width} 140`);
@@ -718,7 +893,7 @@ STORY_SCRIPT_BODY: Final[str] = """
                     if (st === 'incomplete' && accH > 0) {
                         const ty = padT + chartH - accH;
                         parts.push(`<rect x="${bx.toFixed(1)}" y="${ty.toFixed(1)}" width="${barW.toFixed(1)}" height="${accH.toFixed(1)}" rx="2" fill="none" stroke="var(--accent-solar)" stroke-width="1.6" stroke-dasharray="3 2"/>`);
-                        parts.push(`<text x="${cx.toFixed(1)}" y="${Math.max(padT + 10, ty - 5).toFixed(1)}" text-anchor="middle" style="font-size:9px;font-weight:800;fill:var(--accent-solar);">${escapeHtml(t.tip_inc_badge)}</text>`);
+                        parts.push(`<text x="${cx.toFixed(1)}" y="${Math.max(padT + 10, ty - 5).toFixed(1)}" text-anchor="middle" style="font-size:12px;font-weight:800;fill:var(--accent-solar);">*</text>`);
                     }
                 }
                 parts.push(`<text x="${cx.toFixed(1)}" y="${height - padB + 22}" text-anchor="middle" class="x-label" data-month="${mCode}">${escapeHtml(mShort)}</text>`);
@@ -729,7 +904,7 @@ STORY_SCRIPT_BODY: Final[str] = """
 
         function renderWeatherLineSvg(seriesList) {
             if (weatherMetric === 'days') {
-                renderWeatherDaysSvg(seriesList);
+                renderWeatherDaysSvg(getActiveWeatherDaysSeries());
                 return;
             }
             const svg = document.getElementById('weather-chart-svg');
@@ -771,8 +946,12 @@ STORY_SCRIPT_BODY: Final[str] = """
                 if (yMax <= yMin) yMax = yMin + 10;
             }
 
-            const isHc = document.documentElement.getAttribute('data-theme') === 'high-contrast';
             const parts = [];
+            if (weatherMetric === 'clear' && seriesList.length === 1) {
+                const c0 = seriesList[0].color;
+                parts.push(`<defs><linearGradient id="area-weather-clear" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${c0}" stop-opacity="0.18"/><stop offset="100%" stop-color="${c0}" stop-opacity="0.01"/></linearGradient></defs>`);
+            }
+
             for (let tier = 0; tier <= 4; tier++) {
                 const tv = yMin + ((yMax - yMin) / 4) * tier;
                 const yp = padT + chartH - (chartH * (tier / 4));
@@ -783,6 +962,7 @@ STORY_SCRIPT_BODY: Final[str] = """
 
             const xOf = mIdx => padL + mIdx * slotW + slotW / 2;
             const yOf = val => padT + chartH - ((Number(val) - yMin) / (yMax - yMin)) * chartH;
+            const yBase = padT + chartH;
 
             if (weatherMetric === 'temp' && yMin < 10 && 10 < yMax) {
                 const y10 = yOf(10);
@@ -802,19 +982,37 @@ STORY_SCRIPT_BODY: Final[str] = """
                 }
             }
 
+            if (weatherMetric === 'clear' && seriesList.length === 1) {
+                const vals0 = seriesList[0].values || [];
+                let segStart = -1;
+                for (let i = 0; i <= 12; i++) {
+                    const hasVal = i < 12 && vals0[i] !== null && vals0[i] !== undefined;
+                    if (hasVal && segStart < 0) {
+                        segStart = i;
+                    } else if (!hasVal && segStart >= 0) {
+                        const segEnd = i - 1;
+                        if (segEnd > segStart) {
+                            const pts = [];
+                            for (let k = segStart; k <= segEnd; k++) {
+                                pts.push(`${xOf(k).toFixed(1)},${yOf(vals0[k]).toFixed(1)}`);
+                            }
+                            pts.push(`${xOf(segEnd).toFixed(1)},${yBase.toFixed(1)}`);
+                            pts.push(`${xOf(segStart).toFixed(1)},${yBase.toFixed(1)}`);
+                            parts.push(`<polygon points="${pts.join(' ')}" fill="url(#area-weather-clear)"/>`);
+                        }
+                        segStart = -1;
+                    }
+                }
+            }
+
             seriesList.forEach((s, sIdx) => {
                 const shape = STORY_DATA.shapes[sIdx % STORY_DATA.shapes.length];
-                const baseDash = STORY_DATA.dashes[sIdx % STORY_DATA.dashes.length];
                 const vals = s.values || [];
                 const stats = s.statuses || [];
 
                 for (let i = 0; i < 11; i++) {
                     if (vals[i] === null || vals[i] === undefined || vals[i + 1] === null || vals[i + 1] === undefined) continue;
-                    const incSeg = stats[i] === 'incomplete' || stats[i + 1] === 'incomplete';
-                    const dash = incSeg ? '5 4' : baseDash;
-                    const op = incSeg ? '0.78' : '0.95';
-                    const dashAttr = dash ? ` stroke-dasharray="${dash}"` : '';
-                    parts.push(`<line x1="${xOf(i).toFixed(1)}" y1="${yOf(vals[i]).toFixed(1)}" x2="${xOf(i + 1).toFixed(1)}" y2="${yOf(vals[i + 1]).toFixed(1)}" stroke="${s.color}" stroke-width="2.8" stroke-linecap="round" stroke-opacity="${op}"${dashAttr}/>`);
+                    parts.push(`<line x1="${xOf(i).toFixed(1)}" y1="${yOf(vals[i]).toFixed(1)}" x2="${xOf(i + 1).toFixed(1)}" y2="${yOf(vals[i + 1]).toFixed(1)}" stroke="${s.color}" stroke-width="2.8" stroke-linecap="round" stroke-opacity="0.95"/>`);
                 }
 
                 for (let i = 0; i < 12; i++) {
@@ -823,12 +1021,10 @@ STORY_SCRIPT_BODY: Final[str] = """
                     const cy = yOf(vals[i]);
                     const isInc = stats[i] === 'incomplete';
                     const fill = isInc ? 'var(--bg-surface)' : s.color;
-                    const strokeW = isInc ? '2.5' : '1.6';
+                    const strokeW = isInc ? '2.6' : '1.8';
                     const strokeCol = isInc ? s.color : 'var(--bg-surface)';
-                    if (isInc) {
-                        parts.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="7.5" fill="none" stroke="var(--accent-solar)" stroke-width="1.4" stroke-dasharray="2 2"/>`);
-                    }
-                    parts.push(`${markerPath(shape, cx, cy, isInc ? 4.8 : 4.6)} fill="${fill}" stroke="${strokeCol}" stroke-width="${strokeW}"/>`);
+                    const ptCls = isInc ? 'chart-pt chart-pt-inc' : 'chart-pt';
+                    parts.push(`${markerPath(shape, cx, cy, isInc ? 5.0 : 4.6)} class="${ptCls}" data-month-idx="${i}" fill="${fill}" stroke="${strokeCol}" stroke-width="${strokeW}"/>`);
                 }
             });
 
@@ -849,29 +1045,64 @@ STORY_SCRIPT_BODY: Final[str] = """
         function renderWeatherLegend(seriesList) {
             const box = document.getElementById('weather-chart-legend');
             if (!box) return;
-            if (seriesList.length === 0) { box.innerHTML = ''; return; }
             const t = I18N[currentLang] || I18N.en;
             if (weatherMetric === 'days') {
-                const focus = seriesList[seriesList.length - 1];
-                box.innerHTML = [
+                const focus = getActiveWeatherDaysSeries();
+                if (!focus) { box.innerHTML = ''; return; }
+                const items = [
                     `<span class="legend-item"><strong>${escapeHtml(focus.label)}</strong></span>`,
                     `<span class="legend-item"><span class="legend-bar-swatch" style="background:#f59e0b;"></span>${escapeHtml(t.weather_sunny_days)}</span>`,
                     `<span class="legend-item"><span class="legend-bar-swatch" style="background:#38bdf8;"></span>${escapeHtml(t.weather_partly_days)}</span>`,
                     `<span class="legend-item"><span class="legend-bar-swatch" style="background:#94a3b8;"></span>${escapeHtml(t.weather_cloudy_days)}</span>`,
-                    `<span class="legend-item"><span class="legend-bar-swatch" style="background:#2563eb;"></span>${escapeHtml(t.weather_rainy_days)}</span>`,
-                    `<span class="legend-item">◌ ${escapeHtml(t.legend_incomplete)}</span>`
-                ].join('');
+                    `<span class="legend-item"><span class="legend-bar-swatch" style="background:#2563eb;"></span>${escapeHtml(t.weather_rainy_days)}</span>`
+                ];
+                if (hasIncompleteStatus([focus])) {
+                    items.push(`<span class="legend-item"><span class="legend-bar-swatch" style="border:1.5px dashed var(--accent-solar);background:transparent;"></span>* ${escapeHtml(t.legend_incomplete)}</span>`);
+                }
+                box.innerHTML = items.join('');
                 return;
             }
+            if (seriesList.length === 0) { box.innerHTML = ''; return; }
             const items = seriesList.map((s, sIdx) =>
                 `<span class="legend-item">${renderLegendSwatchSvg(s, sIdx)}${escapeHtml(s.label)}</span>`
             );
             if (weatherMetric === 'temp' && seriesList.length === 1) {
                 items.push(`<span class="legend-item"><span class="legend-bar-swatch" style="background:${seriesList[0].color};opacity:0.25;"></span>${escapeHtml(t.weather_band_note)}</span>`);
             }
-            items.push(`<span class="legend-item">● ${escapeHtml(t.legend_complete)}</span>`);
-            items.push(`<span class="legend-item">◌ ${escapeHtml(t.legend_incomplete)}</span>`);
+            if (hasIncompleteStatus(seriesList)) {
+                items.push(`<span class="legend-item">${renderIncompleteDotLegendSwatch()}${escapeHtml(t.legend_incomplete)}</span>`);
+            }
             box.innerHTML = items.join('');
+        }
+
+        function renderWeatherDaysDataTable(containerId, focusObj) {
+            const wrap = document.getElementById(containerId);
+            if (!wrap) return;
+            if (!focusObj) { wrap.innerHTML = ''; return; }
+            const t = I18N[currentLang] || I18N.en;
+            const mSun = focusObj.monthly_sunny_days || [];
+            const mPart = focusObj.monthly_partly_days || [];
+            const mCld = focusObj.monthly_cloudy_days || [];
+            const mRain = focusObj.monthly_rainy_days || [];
+            const stats = focusObj.statuses || [];
+            const rows = [];
+            for (let mIdx = 0; mIdx < 12; mIdx++) {
+                const mCode = String(mIdx + 1).padStart(2, '0');
+                const mFull = (t.months_full && t.months_full[mCode]) || mCode;
+                const st = stats[mIdx] || 'no_data';
+                if (st === 'no_data') {
+                    rows.push(`<tr><th scope="row">${escapeHtml(mFull)}</th><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td></tr>`);
+                } else {
+                    const sCnt = Number(mSun[mIdx] || 0);
+                    const pCnt = Number(mPart[mIdx] || 0);
+                    const cCnt = Number(mCld[mIdx] || 0);
+                    const rCnt = Number(mRain[mIdx] || 0);
+                    const tot = sCnt + pCnt + cCnt + rCnt;
+                    const incSuffix = st === 'incomplete' ? ` <span class="muted">${escapeHtml(t.tip_inc_badge || '[Inc]')}</span>` : '';
+                    rows.push(`<tr><th scope="row">${escapeHtml(mFull)}${incSuffix}</th><td class="num">${sCnt}</td><td class="num">${pCnt}</td><td class="num">${cCnt}</td><td class="num">${rCnt}</td><td class="num font-bold">${tot}</td></tr>`);
+                }
+            }
+            wrap.innerHTML = `<table><thead><tr><th scope="col">${escapeHtml(t.tbl_col_month)}</th><th scope="col" class="num">${escapeHtml(t.weather_sunny_days)}</th><th scope="col" class="num">${escapeHtml(t.weather_partly_days)}</th><th scope="col" class="num">${escapeHtml(t.weather_cloudy_days)}</th><th scope="col" class="num">${escapeHtml(t.weather_rainy_days)}</th><th scope="col" class="num">${escapeHtml(t.tbl_col_total)}</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
         }
 
         function renderWeatherSkyBreakdown(seriesList) {
@@ -1104,16 +1335,22 @@ STORY_SCRIPT_BODY: Final[str] = """
         function renderWeatherSection() {
             renderWeatherControls();
             const series = getActiveWeatherSeries();
+            const daysFocus = weatherMetric === 'days' ? getActiveWeatherDaysSeries() : null;
+            const summarySeries = daysFocus ? [daysFocus] : series;
             renderWeatherLineSvg(series);
             renderWeatherLegend(series);
-            renderWeatherSkyBreakdown(series);
-            renderWeatherStats(series);
-            updateWeatherDynamicInsight(series);
-            renderWeatherInsights(series);
-            const weatherFmt = weatherMetric === 'temp'
-                ? v => `${v.toFixed(1)} °C`
-                : v => `${v.toFixed(0)}%`;
-            renderAccessibleDataTable('weather-data-table-wrap', series, weatherFmt);
+            renderWeatherSkyBreakdown(summarySeries);
+            renderWeatherStats(summarySeries);
+            updateWeatherDynamicInsight(summarySeries);
+            renderWeatherInsights(summarySeries);
+            if (weatherMetric === 'days') {
+                renderWeatherDaysDataTable('weather-data-table-wrap', daysFocus);
+            } else {
+                const weatherFmt = weatherMetric === 'temp'
+                    ? v => `${v.toFixed(1)} °C`
+                    : v => `${v.toFixed(0)}%`;
+                renderAccessibleDataTable('weather-data-table-wrap', series, weatherFmt);
+            }
         }
 
         function setWeatherMetric(metric) {
@@ -1147,7 +1384,7 @@ STORY_SCRIPT_BODY: Final[str] = """
             const seriesList = getActiveWeatherSeries();
 
             if (weatherMetric === 'days') {
-                const focus = seriesList[seriesList.length - 1];
+                const focus = getActiveWeatherDaysSeries();
                 const tip = document.getElementById('tooltip');
                 if (!focus) return;
                 const st = focus.statuses ? focus.statuses[mIdx] : 'no_data';
@@ -1291,16 +1528,152 @@ STORY_SCRIPT_BODY: Final[str] = """
             placeTooltip(evt, tip);
         }
 
+        function toggleSharesHighlight(cupsId) {
+            sharesHighlightCups = sharesHighlightCups === cupsId ? '' : cupsId;
+            renderMonthlySharesSection();
+        }
+
+        function showSharesTooltip(evt, el) {
+            const raw = el.getAttribute('data-shares-tip');
+            if (!raw) return;
+            const info = JSON.parse(raw);
+            const t = I18N[currentLang] || I18N.en;
+            const mFull = (t.months_full && t.months_full[info.mCode]) || info.mCode;
+            const sim = STORY_DATA.simulator || {};
+            const prec = typeof sim.precision === 'number' ? sim.precision : 1;
+            const entries = (sim.monthly_shares && sim.monthly_shares[info.mCode]) || [];
+            const tip = document.getElementById('tooltip');
+            if (!entries.length) {
+                tip.innerHTML = `<div style="font-weight:700;">🧩 ${escapeHtml(mFull)}</div><div class="muted">${escapeHtml(t.tip_no_data)}</div>`;
+                placeTooltip(evt, tip);
+                return;
+            }
+            const rowsHtml = entries.map(e => {
+                const isHl = !sharesHighlightCups || sharesHighlightCups === e.cups;
+                const opStyle = isHl ? '' : 'opacity:0.5;';
+                return `<div style="display:flex;justify-content:space-between;gap:12px;margin-top:3px;${opStyle}"><span><span class="color-dot" style="background:${e.color};"></span>${escapeHtml(e.use || e.cups)}</span><strong>${Number(e.pct).toFixed(prec)}%</strong></div>`;
+            }).join('');
+            tip.innerHTML = `<div style="font-weight:700;border-bottom:1px solid rgba(255,255,255,0.16);padding-bottom:4px;margin-bottom:5px;">🧩 ${escapeHtml(mFull)} · ${escapeHtml(t.shares_tip_title)}</div>${rowsHtml}`;
+            placeTooltip(evt, tip);
+        }
+
+        function renderMonthlySharesSection() {
+            const svg = document.getElementById('monthly-shares-chart-svg');
+            const legendBox = document.getElementById('shares-chart-legend');
+            const tblWrap = document.getElementById('shares-data-table-wrap');
+            if (!svg) return;
+            const sim = STORY_DATA.simulator || {};
+            const mShares = sim.monthly_shares || {};
+            const activeMonths = sim.active_months || [];
+            const cupsOrder = STORY_DATA.cups || [];
+            const prec = typeof sim.precision === 'number' ? sim.precision : 1;
+            const t = I18N[currentLang] || I18N.en;
+
+            const width = 940;
+            const height = 310;
+            const padL = 56;
+            const padR = 24;
+            const padT = 22;
+            const padB = 42;
+            const chartW = width - padL - padR;
+            const chartH = height - padT - padB;
+            const slotW = chartW / 12;
+            const barW = Math.min(40, slotW * 0.56);
+
+            if (!activeMonths.length || !cupsOrder.length) {
+                svg.setAttribute('viewBox', `0 0 ${width} 130`);
+                svg.innerHTML = `<text x="${width / 2}" y="70" text-anchor="middle" class="axis-label">${escapeHtml(t.chart_empty)}</text>`;
+                if (legendBox) legendBox.innerHTML = '';
+                if (tblWrap) tblWrap.innerHTML = '';
+                return;
+            }
+
+            svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+            const parts = [];
+            [0, 25, 50, 75, 100].forEach(tv => {
+                const yp = padT + chartH - (chartH * (tv / 100));
+                parts.push(`<line x1="${padL}" y1="${yp.toFixed(1)}" x2="${width - padR}" y2="${yp.toFixed(1)}" class="grid-line"/>`);
+                parts.push(`<text x="${padL - 10}" y="${(yp + 4).toFixed(1)}" text-anchor="end" class="axis-label">${tv}%</text>`);
+            });
+
+            for (let mIdx = 0; mIdx < 12; mIdx++) {
+                const mCode = String(mIdx + 1).padStart(2, '0');
+                const mShort = (t.months && t.months[mCode]) || mCode;
+                const cx = padL + mIdx * slotW + slotW / 2;
+                const bx = cx - barW / 2;
+                const entries = mShares[mCode] || [];
+                const pctByCups = {};
+                entries.forEach(e => { pctByCups[e.cups] = Number(e.pct || 0); });
+                const tipPayload = escapeHtml(JSON.stringify({ mIdx: mIdx, mCode: mCode }));
+
+                parts.push(`<g class="chart-col" tabindex="0" data-month-idx="${mIdx}" data-shares-tip="${tipPayload}" onmouseenter="showSharesTooltip(event, this);syncCrosshair(${mIdx})" onfocus="showSharesTooltip(event, this);syncCrosshair(${mIdx})" onmouseleave="hideTooltip();clearCrosshair()" onblur="hideTooltip();clearCrosshair()">`);
+                parts.push(`<rect x="${(cx - slotW / 2).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${chartH}" class="hover-bg"/>`);
+                parts.push(`<line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${padT + chartH}" class="crosshair-line"/>`);
+
+                let accH = 0;
+                cupsOrder.forEach(cMeta => {
+                    const pct = pctByCups[cMeta.cups] || 0;
+                    if (pct <= 0) return;
+                    const sh = (pct / 100) * chartH;
+                    const sy = padT + chartH - accH - sh;
+                    accH += sh;
+                    const isHl = !sharesHighlightCups || sharesHighlightCups === cMeta.cups;
+                    const fillOp = isHl ? '0.94' : '0.22';
+                    parts.push(`<rect class="share-seg" x="${bx.toFixed(1)}" y="${sy.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1.5, sh).toFixed(1)}" rx="2" fill="${cMeta.color}" fill-opacity="${fillOp}" stroke="var(--bg-surface)" stroke-width="0.8"/>`);
+                    if (pct >= 12 && isHl) {
+                        const lblStr = `${Math.round(pct)}%`;
+                        parts.push(`<text class="share-seg-lbl" x="${cx.toFixed(1)}" y="${(sy + sh / 2 + 3.5).toFixed(1)}" text-anchor="middle">${lblStr}</text>`);
+                    }
+                });
+
+                parts.push(`<text x="${cx.toFixed(1)}" y="${height - padB + 22}" text-anchor="middle" class="x-label" data-month="${mCode}">${escapeHtml(mShort)}</text>`);
+                parts.push(`</g>`);
+            }
+            svg.innerHTML = parts.join('');
+
+            if (legendBox) {
+                legendBox.innerHTML = cupsOrder.map(c => {
+                    const isAct = sharesHighlightCups === c.cups;
+                    const isDim = sharesHighlightCups && !isAct;
+                    const cls = `legend-btn${isAct ? ' is-active' : ''}${isDim ? ' is-dimmed' : ''}`;
+                    return `<button type="button" class="${cls}" aria-pressed="${isAct ? 'true' : 'false'}" data-cups="${escapeHtml(c.cups)}" onclick="toggleSharesHighlight(this.getAttribute('data-cups'))"><span class="color-dot" style="background:${c.color};margin-right:0;"></span>${escapeHtml(c.use || c.cups)}</button>`;
+                }).join('');
+            }
+
+            if (tblWrap) {
+                const headCols = cupsOrder.map(c => `<th scope="col" class="num">${escapeHtml(c.use || c.cups)}</th>`).join('');
+                const rows = [];
+                for (let mIdx = 0; mIdx < 12; mIdx++) {
+                    const mCode = String(mIdx + 1).padStart(2, '0');
+                    const mFull = (t.months_full && t.months_full[mCode]) || mCode;
+                    const entries = mShares[mCode] || [];
+                    if (!entries.length) continue;
+                    const pctByCups = {};
+                    entries.forEach(e => { pctByCups[e.cups] = Number(e.pct || 0); });
+                    const cells = cupsOrder.map(c => {
+                        const v = pctByCups[c.cups];
+                        return v !== undefined ? `<td class="num">${Number(v).toFixed(prec)}%</td>` : `<td class="num muted">—</td>`;
+                    }).join('');
+                    rows.push(`<tr><th scope="row">${escapeHtml(mFull)}</th>${cells}</tr>`);
+                }
+                tblWrap.innerHTML = `<table><thead><tr><th scope="col">${escapeHtml(t.tbl_col_month)}</th>${headCols}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+            }
+        }
+
         function syncCrosshair(mIdx) {
             clearCrosshair();
             if (mIdx === null || mIdx === undefined) return;
-            document.querySelectorAll(`.chart-col[data-month-idx="${Number(mIdx)}"]`).forEach(el => {
+            const idxNum = Number(mIdx);
+            document.querySelectorAll(`.chart-col[data-month-idx="${idxNum}"]`).forEach(el => {
+                el.classList.add('is-synced-hover');
+            });
+            document.querySelectorAll(`.chart-pt[data-month-idx="${idxNum}"]`).forEach(el => {
                 el.classList.add('is-synced-hover');
             });
         }
 
         function clearCrosshair() {
-            document.querySelectorAll('.chart-col.is-synced-hover').forEach(el => {
+            document.querySelectorAll('.chart-col.is-synced-hover, .chart-pt.is-synced-hover').forEach(el => {
                 el.classList.remove('is-synced-hover');
             });
         }
@@ -1373,7 +1746,7 @@ STORY_SCRIPT_BODY: Final[str] = """
                         peakStr = `${mFull} ${refYr} (${fmtKwh(bVal)})`;
                     }
                 }
-                consIns.innerHTML = `💡 ${escapeHtml(t.cons_insight_prefix)} <strong>${escapeHtml(top.use || top.cups)}</strong> (${top.consumption_share_pct.toFixed(1)}%) · ${escapeHtml(t.cons_insight_peak)} <strong>${escapeHtml(peakStr)}</strong>`;
+                consIns.innerHTML = `<span aria-hidden="true">💡</span><p>${escapeHtml(t.cons_insight_prefix)} <strong>${escapeHtml(top.use || top.cups)}</strong> (${top.consumption_share_pct.toFixed(1)}%) · ${escapeHtml(t.cons_insight_peak)} <strong>${escapeHtml(peakStr)}</strong></p>`;
             }
 
             const fzStep1 = document.getElementById('fake-zero-step1-desc');
@@ -1462,6 +1835,8 @@ STORY_SCRIPT_BODY: Final[str] = """
             renderConsumptionSection();
             renderWeatherSection();
             renderGenerationSection();
+            renderImpactSection();
+            renderMonthlySharesSection();
         }
 
         function setTheme(theme) {
@@ -1477,6 +1852,8 @@ STORY_SCRIPT_BODY: Final[str] = """
             renderConsumptionSection();
             renderWeatherSection();
             renderGenerationSection();
+            renderImpactSection();
+            renderMonthlySharesSection();
         }
 
         function toggleTheme() {
@@ -1529,9 +1906,14 @@ STORY_SCRIPT_BODY: Final[str] = """
 
             const genYears = (STORY_DATA.generation && STORY_DATA.generation.years || []).map(String);
             genSelectedYears = genYears.length <= 3 ? genYears.slice() : genYears.slice(-2);
+            const genRefYear = STORY_DATA.generation && STORY_DATA.generation.reference_year;
+            impactSelectedYear = (genRefYear && genYears.includes(String(genRefYear)))
+                ? String(genRefYear)
+                : (genYears[genYears.length - 1] || '');
 
             const wYears = (STORY_DATA.weather && STORY_DATA.weather.years || []).map(String);
             weatherSelectedYears = wYears.length <= 3 ? wYears.slice() : wYears.slice(-2);
+            weatherDaysYear = wYears[wYears.length - 1] || '';
 
             try {
                 const savedTheme = localStorage.getItem('esd_story_theme');
@@ -1563,6 +1945,8 @@ STORY_SCRIPT_BODY: Final[str] = """
             renderConsumptionSection();
             renderWeatherSection();
             renderGenerationSection();
+            renderImpactSection();
+            renderMonthlySharesSection();
             initScrollChrome();
             initKeyboardA11y();
         })();

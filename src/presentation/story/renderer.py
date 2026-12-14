@@ -143,6 +143,25 @@ def generate_story_html_report(
             "</div>"
         )
 
+    has_monthly_shares = any(m.has_data for m in opt_result.monthly_results)
+    monthly_shares_subsection = ""
+    if has_monthly_shares:
+        monthly_shares_subsection = f"""
+            <div class="subsection" id="monthly-shares-subsection">
+                <h3 class="sub-title" data-i18n="shares_chart_title">{ui["shares_chart_title"]}</h3>
+                <p class="sub-desc" data-i18n="shares_chart_sub">{ui["shares_chart_sub"]}</p>
+                <div class="chart-card-box">
+                    <div class="chart-container">
+                        <svg id="monthly-shares-chart-svg" class="chart-svg chart-shares-svg" role="img" aria-label="{escape(str(ui["shares_chart_title"]))}" xmlns="http://www.w3.org/2000/svg"></svg>
+                    </div>
+                    <div id="shares-chart-legend" class="chart-legend"></div>
+                    <details class="chart-data-details" id="shares-data-details">
+                        <summary data-i18n="tbl_toggle_data">{ui["tbl_toggle_data"]}</summary>
+                        <div id="shares-data-table-wrap" class="table-wrap"></div>
+                    </details>
+                </div>
+            </div>"""
+
     story_payload = story_context_to_json_payload(ctx, opt_result, prec)
     spotlight_meta = {
         "has_both": (
@@ -385,6 +404,7 @@ def generate_story_html_report(
                 <h2 id="ch-impact-heading" class="chapter-title" data-i18n="ch_imp_title">{ui["ch_imp_title"]}</h2>
                 <p class="chapter-intro" data-i18n="ch_imp_intro">{ui["ch_imp_intro"]}</p>
             </div>
+            <div id="impact-subcontrols" class="subcontrols-bar" style="display:none;"></div>
             <div id="impact-cards-grid" class="impact-cards-grid">
                 {impact_cards_html}
             </div>
@@ -406,14 +426,15 @@ def generate_story_html_report(
             </div>
 
             {seasonal_spotlight_html}
+            {monthly_shares_subsection}
 
             <div class="subsection">
                 <h3 class="sub-title" data-i18n="chart_traj_title">{ui["chart_traj_title"]}</h3>
-                <p style="font-size:0.88rem;color:var(--text-muted);margin-bottom:0.75rem;" data-i18n="chart_traj_sub">{ui["chart_traj_sub"]}</p>
+                <p class="sub-desc" data-i18n="chart_traj_sub">{ui["chart_traj_sub"]}</p>
                 <div class="chart-legend monthly-balance-legend" aria-label="Chart legend">
                     <span class="legend-item"><span class="legend-bar-swatch" style="background:#9a3412;"></span><span data-i18n="legend_bal_gen">{ui["legend_bal_gen"]}</span></span>
-                    <span class="legend-item"><span class="legend-bar-swatch" style="background:#0369a1;background-image:repeating-linear-gradient(45deg,transparent,transparent 2px,rgba(255,255,255,0.4) 2px,rgba(255,255,255,0.4) 4px);"></span><span data-i18n="legend_bal_dem">{ui["legend_bal_dem"]}</span></span>
-                    <span class="legend-item"><span class="legend-bar-swatch" style="background:#047857;background-image:radial-gradient(rgba(255,255,255,0.5) 1px,transparent 1px);background-size:4px 4px;"></span><span data-i18n="legend_bal_sc">{ui["legend_bal_sc"]}</span></span>
+                    <span class="legend-item"><span class="legend-bar-swatch" style="background:#0369a1;"></span><span data-i18n="legend_bal_dem">{ui["legend_bal_dem"]}</span></span>
+                    <span class="legend-item"><span class="legend-bar-swatch" style="background:#047857;"></span><span data-i18n="legend_bal_sc">{ui["legend_bal_sc"]}</span></span>
                 </div>
                 <div class="chart-container">{svg_monthly_chart}</div>
                 {monthly_balance_table_html}
@@ -448,10 +469,16 @@ def generate_story_html_report(
                         <div class="hourly-kpi-val text-amber">{format_kwh(float(h_prev["hourly_sc_kwh"]))}</div>
                         <span class="hourly-kpi-sub"><strong>{float(h_prev["hourly_sc_rate"]):.1f}%</strong> · <span class="pill-uplift">+{float(h_prev["gain_hourly_pct"]):.1f}% <span data-i18n="prev_card3_vs">{ui["prev_card3_vs"]}</span></span> · <span class="pill-dim" data-i18n="prev_card3_horizon">{ui["prev_card3_horizon"]}</span></span>
                     </div>
-                    <div class="hourly-kpi-card">
+                </div>
+
+                <div class="hourly-uplift-banner">
+                    <div>
                         <span class="hourly-kpi-label" data-i18n="prev_card4_title">{ui["prev_card4_title"]}</span>
-                        <div class="hourly-kpi-val text-cyan">+{gain_total_kwh:,.1f} kWh</div>
-                        <span class="hourly-kpi-sub"><span class="pill-cyan">+{gain_total_pct:.1f}%</span> <span data-i18n="prev_card4_sub">{ui["prev_card4_sub"]}</span></span>
+                        <span class="hourly-kpi-sub" data-i18n="prev_card4_sub">{ui["prev_card4_sub"]}</span>
+                    </div>
+                    <div class="hourly-uplift-metrics">
+                        <span class="hourly-kpi-val text-cyan">+{gain_total_kwh:,.1f} kWh</span>
+                        <span class="pill-cyan">+{gain_total_pct:.1f}%</span>
                     </div>
                 </div>
 
