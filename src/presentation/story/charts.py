@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from html import escape
 from typing import TYPE_CHECKING
 
@@ -14,6 +15,24 @@ if TYPE_CHECKING:
     from src.optimization.models import OptimizationResult
     from src.presentation.story.i18n import StoryI18nMap
     from src.presentation.story_data import SeasonalSpotlightSide, StoryReportContext
+
+
+def _compute_nice_y_axis(max_val: float) -> tuple[float, float, int]:
+    """Compute tight round Y-axis (y_max, step, n_steps) with ~8% headroom across 4 or 5 ticks."""
+    target = max(float(max_val), 1.0) * 1.08
+    multipliers = (1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 8.0, 10.0)
+    best: tuple[float, float, int] | None = None
+    for n_steps in (4, 5):
+        raw_step = target / n_steps
+        mag = 10.0 ** math.floor(math.log10(raw_step))
+        for mult in multipliers:
+            step = mult * mag
+            y_max = step * n_steps
+            if y_max + 1e-9 >= target:
+                if best is None or y_max < best[0] - 1e-9:
+                    best = (y_max, step, n_steps)
+                break
+    return best if best is not None else (target, target / 4.0, 4)
 
 
 def render_monthly_balance_svg(
@@ -42,7 +61,8 @@ def render_monthly_balance_svg(
         max(m.total_consumption_kwh for m in active_months),
         1.0,
     )
-    y_max = max_val * 1.15
+    y_max, step, n_steps = _compute_nice_y_axis(max_val)
+    use_mwh = y_max >= 15000.0 or (y_max >= 10000.0 and step >= 1000.0)
     n_months = len(active_months)
     slot_w = chart_w / n_months
     bar_w = min(18.0, slot_w * 0.22)
@@ -67,13 +87,19 @@ def render_monthly_balance_svg(
         "</defs>",
     ]
 
-    for tier in range(5):
-        tier_val = (y_max / 4) * tier
-        y_pos = pad_top + chart_h - (chart_h * (tier / 4))
+    for tier in range(n_steps + 1):
+        tier_val = step * tier
+        y_pos = pad_top + chart_h - (chart_h * (tier / n_steps))
         svg_elements.append(
             f'<line x1="{pad_left}" y1="{y_pos:.1f}" x2="{width - pad_right}" y2="{y_pos:.1f}" class="grid-line"/>'
         )
-        lbl_kwh = f"{tier_val:,.0f} kWh" if tier_val < 10000 else f"{tier_val / 1000:,.1f} MWh"
+        if tier == 0:
+            lbl_kwh = "0"
+        elif use_mwh:
+            mwh = tier_val / 1000.0
+            lbl_kwh = f"{round(mwh):,} MWh" if abs(mwh - round(mwh)) < 1e-6 else f"{mwh:,.1f} MWh"
+        else:
+            lbl_kwh = f"{tier_val:,.0f} kWh"
         svg_elements.append(
             f'<text x="{pad_left - 10}" y="{y_pos + 4:.1f}" text-anchor="end" class="axis-label">{lbl_kwh}</text>'
         )

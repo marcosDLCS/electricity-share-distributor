@@ -220,17 +220,19 @@ def test_generate_interactive_html_report_structure() -> None:
     assert "Petrol Saved" in html_en
     assert "Short-Haul Flights Offset" in html_en
 
-    # Chapter 6: Didactic sharing story, spotlight, 12-month solar split, monthly chart, and 4-way progression
+    # Chapter 6: Didactic sharing story, spotlight, monthly chart, and 4-way progression
     assert "chart-monthly-svg" in html_en
     assert "monthly-balance-legend" in html_en
     assert "Solar Generation" in html_en
     assert "Community Demand" in html_en
     assert "Collective Self-Consumption" in html_en
     assert "Solar Generation (amber)" not in html_en
-    assert "monthly-shares-subsection" in html_en
-    assert "monthly-shares-chart-svg" in html_en
-    assert "shares-chart-legend" in html_en
-    assert "shares-data-details" in html_en
+    assert "monthly-shares-subsection" not in html_en
+    assert "monthly-shares-chart-svg" not in html_en
+    assert "shares-chart-legend" not in html_en
+    assert "shares-data-details" not in html_en
+    assert "Overlay Daylight Demand" not in html_en
+    assert "toggle_daylight_demand" not in html_en
     assert "spotlight-grid" in html_en
     assert "section-hourly-prevision" in html_en
     assert "hourly-uplift-banner" in html_en
@@ -1422,10 +1424,10 @@ def test_html_report_impact_chapter_no_hero_pills_and_wcag_a11y() -> None:
             "cons-data-details",
             "weather-data-details",
             "gen-data-details",
-            "shares-data-details",
             "monthly-balance-details",
         ):
             assert details_id in html_doc
+        assert "shares-data-details" not in html_doc
         assert expected_tbl_lbl in html_doc
 
         assert 'id="patDem"' not in html_doc
@@ -1509,14 +1511,18 @@ def test_solid_lines_hollow_incomplete_dots_and_conditional_legends() -> None:
     html_doc = generate_interactive_html_report(opt_result, summary, lang="en")
     script_section = html_doc.split("<script>", 1)[1]
 
-    # No dashed-line overrides for incomplete months and no extra dashed halo ring
+    # No dashed-line overrides anywhere and no extra dashed halo ring
     assert "incSeg ? '5 4'" not in script_section
+    assert "forceDash" not in script_section
     assert 'r="7.5"' not in script_section
     assert "hasIncompleteStatus" in script_section
     assert "renderIncompleteDotLegendSwatch" in script_section
     assert "t.legend_complete" not in script_section
-    # Only the optional daylight demand reference overlay uses forceDash
-    assert "forceDash: '6 4'" in script_section
+    # Ch. 4 uses clean monthly bar chart with explicit day-count labels for incomplete months
+    assert "renderGenerationBarSvg" in script_section
+    assert "renderGenerationLegend" in script_section
+    assert "bar-inc-lbl" in html_doc
+    assert "legend-bar-inc" in html_doc
     # Subtle single-series gradient fill & hover dot highlight
     assert "linearGradient" in script_section
     assert "chart-pt chart-pt-inc" in script_section
@@ -1563,8 +1569,8 @@ def test_chapter5_reference_year_and_partial_badge() -> None:
     assert ctx_partial.generation_history.reference_year_is_complete is False
 
 
-def test_audit_fixes_ch2_ch3_and_ch6_solar_split_chart() -> None:
-    """Verify Ch.2 callout/compare stats, Ch.3 day-types table/year selector, and Ch.6 12-month split chart."""
+def test_audit_fixes_ch2_ch3_and_ch6_layout() -> None:
+    """Verify Ch.2 callout/compare stats, Ch.3 day-types table/year selector, and Ch.6 clean layout."""
     opt_result, summary = _create_mock_optimization_result()
     html_en = generate_interactive_html_report(opt_result, summary, lang="en")
     script_section = html_en.split("<script>", 1)[1]
@@ -1578,13 +1584,31 @@ def test_audit_fixes_ch2_ch3_and_ch6_solar_split_chart() -> None:
     assert "setWeatherDaysYear" in script_section
     assert "renderWeatherDaysDataTable" in script_section
 
-    # Ch.6 12-month solar split chart + 4-card + uplift banner, without legacy forbidden IDs
-    assert 'id="monthly-shares-chart-svg"' in html_en
-    assert 'id="shares-chart-legend"' in html_en
-    assert "toggleSharesHighlight" in script_section
-    assert "showSharesTooltip" in script_section
+    # Ch.6 4-card + uplift banner without Solar Split or legacy forbidden IDs
+    assert 'id="monthly-shares-chart-svg"' not in html_en
+    assert 'id="shares-chart-legend"' not in html_en
     assert 'class="hourly-uplift-banner"' in html_en
     assert 'id="ch-tables"' not in html_en
     assert "matrixTable" not in html_en
     assert "fortnightTable" not in html_en
     assert 'id="sim-box"' not in html_en
+
+
+def test_tight_nice_y_axis_scaling() -> None:
+    """Verify _compute_nice_y_axis produces tight round ceilings without squashing curves."""
+    from src.presentation.story.charts import _compute_nice_y_axis
+
+    y_max_1, step_1, n_1 = _compute_nice_y_axis(2100.0)
+    assert (y_max_1, step_1, n_1) == (2500.0, 500.0, 5)
+
+    y_max_2, step_2, n_2 = _compute_nice_y_axis(4500.0)
+    assert (y_max_2, step_2, n_2) == (5000.0, 1000.0, 5)
+
+    y_max_3, step_3, n_3 = _compute_nice_y_axis(9200.0)
+    assert (y_max_3, step_3, n_3) == (10000.0, 2500.0, 4)
+
+    for sample in (120.0, 480.0, 1350.0, 2100.0, 3800.0, 7200.0, 14200.0, 26000.0):
+        ym, st, ns = _compute_nice_y_axis(sample)
+        assert ym >= sample * 1.079
+        assert ym == pytest.approx(st * ns)
+        assert sample / ym >= 0.72, f"Squashed Y-axis for {sample}: y_max={ym}"

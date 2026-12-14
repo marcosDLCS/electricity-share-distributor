@@ -143,25 +143,6 @@ def generate_story_html_report(
             "</div>"
         )
 
-    has_monthly_shares = any(m.has_data for m in opt_result.monthly_results)
-    monthly_shares_subsection = ""
-    if has_monthly_shares:
-        monthly_shares_subsection = f"""
-            <div class="subsection" id="monthly-shares-subsection">
-                <h3 class="sub-title" data-i18n="shares_chart_title">{ui["shares_chart_title"]}</h3>
-                <p class="sub-desc" data-i18n="shares_chart_sub">{ui["shares_chart_sub"]}</p>
-                <div class="chart-card-box">
-                    <div class="chart-container">
-                        <svg id="monthly-shares-chart-svg" class="chart-svg chart-shares-svg" role="img" aria-label="{escape(str(ui["shares_chart_title"]))}" xmlns="http://www.w3.org/2000/svg"></svg>
-                    </div>
-                    <div id="shares-chart-legend" class="chart-legend"></div>
-                    <details class="chart-data-details" id="shares-data-details">
-                        <summary data-i18n="tbl_toggle_data">{ui["tbl_toggle_data"]}</summary>
-                        <div id="shares-data-table-wrap" class="table-wrap"></div>
-                    </details>
-                </div>
-            </div>"""
-
     story_payload = story_context_to_json_payload(ctx, opt_result, prec)
     spotlight_meta = {
         "has_both": (
@@ -386,7 +367,7 @@ def generate_story_html_report(
             <div class="chart-card-box">
                 <div id="gen-subcontrols" class="subcontrols-bar"></div>
                 <div class="chart-container">
-                    <svg id="generation-chart-svg" class="chart-svg chart-line-svg" role="img" aria-labelledby="ch4-gen-heading" xmlns="http://www.w3.org/2000/svg"></svg>
+                    <svg id="generation-chart-svg" class="chart-svg chart-bar-svg" role="img" aria-labelledby="ch4-gen-heading" xmlns="http://www.w3.org/2000/svg"></svg>
                 </div>
                 <div id="gen-chart-legend" class="chart-legend"></div>
                 <div id="gen-chart-stats" class="chart-stats-strip"></div>
@@ -426,7 +407,6 @@ def generate_story_html_report(
             </div>
 
             {seasonal_spotlight_html}
-            {monthly_shares_subsection}
 
             <div class="subsection">
                 <h3 class="sub-title" data-i18n="chart_traj_title">{ui["chart_traj_title"]}</h3>

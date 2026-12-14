@@ -28,12 +28,10 @@ STORY_SCRIPT_BODY: Final[str] = """
         let consCompareYear = '';
         let consCompareCups = [];
         let genSelectedYears = [];
-        let genOverlayDemand = false;
         let weatherMetric = 'temp';
         let weatherSelectedYears = [];
         let weatherDaysYear = '';
         let impactSelectedYear = '';
-        let sharesHighlightCups = '';
 
         function escapeHtml(val) {
             return String(val ?? '')
@@ -61,18 +59,38 @@ STORY_SCRIPT_BODY: Final[str] = """
             return fmtNum(val, 1) + ' kWh';
         }
 
-        function fmtTick(val) {
-            if (val >= 10000) return (val / 1000).toFixed(1) + ' MWh';
-            return Math.round(val).toLocaleString(currentLang === 'es' ? 'es-ES' : 'en-US') + ' kWh';
+        function fmtTick(val, useMwh) {
+            if (Math.abs(val) < 1e-9) return '0';
+            const loc = currentLang === 'es' ? 'es-ES' : 'en-US';
+            if (useMwh) {
+                const mwh = val / 1000;
+                const isInt = Math.abs(mwh - Math.round(mwh)) < 1e-6;
+                return (isInt ? Math.round(mwh).toLocaleString(loc) : fmtNum(mwh, 1)) + ' MWh';
+            }
+            return Math.round(val).toLocaleString(loc) + ' kWh';
         }
 
-        function niceCeiling(maxVal) {
-            if (!maxVal || maxVal <= 0) return 100;
-            const raw = maxVal * 1.14;
-            const mag = Math.pow(10, Math.floor(Math.log10(raw)));
-            const norm = raw / mag;
-            const step = norm <= 1.2 ? 1.2 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10;
-            return step * mag;
+        function computeNiceYAxis(maxVal) {
+            const target = Math.max(Number(maxVal) || 0, 1) * 1.08;
+            const multipliers = [1, 1.5, 2, 2.5, 3, 4, 5, 8, 10];
+            let best = null;
+            [4, 5].forEach(nSteps => {
+                const rawStep = target / nSteps;
+                const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+                for (let i = 0; i < multipliers.length; i++) {
+                    const step = multipliers[i] * mag;
+                    const yMax = step * nSteps;
+                    if (yMax + 1e-9 >= target) {
+                        if (!best || yMax < best.yMax - 1e-9) {
+                            best = { yMax: yMax, step: step, nSteps: nSteps };
+                        }
+                        break;
+                    }
+                }
+            });
+            if (!best) best = { yMax: target, step: target / 4, nSteps: 4 };
+            best.useMwh = best.yMax >= 15000 || (best.yMax >= 10000 && best.step >= 1000);
+            return best;
         }
 
         function markerPath(shape, cx, cy, r) {
@@ -125,7 +143,8 @@ STORY_SCRIPT_BODY: Final[str] = """
             }
 
             svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-            const yMax = niceCeiling(Math.max.apply(null, allNums.concat([1])));
+            const axis = computeNiceYAxis(Math.max.apply(null, allNums.concat([1])));
+            const yMax = axis.yMax;
             const parts = [];
 
             const primarySeries = seriesList.filter(s => !s.isReference);
@@ -135,11 +154,11 @@ STORY_SCRIPT_BODY: Final[str] = """
                 parts.push(`<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${singleAreaColor}" stop-opacity="0.18"/><stop offset="100%" stop-color="${singleAreaColor}" stop-opacity="0.01"/></linearGradient></defs>`);
             }
 
-            for (let tier = 0; tier <= 4; tier++) {
-                const tv = (yMax / 4) * tier;
-                const yp = padT + chartH - (chartH * (tier / 4));
+            for (let tier = 0; tier <= axis.nSteps; tier++) {
+                const tv = axis.step * tier;
+                const yp = padT + chartH - (chartH * (tier / axis.nSteps));
                 parts.push(`<line x1="${padL}" y1="${yp.toFixed(1)}" x2="${width - padR}" y2="${yp.toFixed(1)}" class="grid-line"/>`);
-                parts.push(`<text x="${padL - 10}" y="${(yp + 4).toFixed(1)}" text-anchor="end" class="axis-label">${escapeHtml(fmtTick(tv))}</text>`);
+                parts.push(`<text x="${padL - 10}" y="${(yp + 4).toFixed(1)}" text-anchor="end" class="axis-label">${escapeHtml(fmtTick(tv, axis.useMwh))}</text>`);
             }
 
             const xOf = mIdx => padL + mIdx * slotW + slotW / 2;
@@ -169,16 +188,13 @@ STORY_SCRIPT_BODY: Final[str] = """
                 }
             }
 
-            seriesList.forEach((s, sIdx) => {
-                const shape = STORY_DATA.shapes[sIdx % STORY_DATA.shapes.length];
-                const dash = s.forceDash || '';
+            seriesList.forEach(s => {
                 const vals = s.values || [];
                 const stats = s.statuses || [];
 
                 for (let i = 0; i < 11; i++) {
                     if (vals[i] === null || vals[i] === undefined || vals[i + 1] === null || vals[i + 1] === undefined) continue;
-                    const dashAttr = dash ? ` stroke-dasharray="${dash}"` : '';
-                    parts.push(`<line x1="${xOf(i).toFixed(1)}" y1="${yOf(vals[i]).toFixed(1)}" x2="${xOf(i + 1).toFixed(1)}" y2="${yOf(vals[i + 1]).toFixed(1)}" stroke="${s.color}" stroke-width="2.8" stroke-linecap="round" stroke-opacity="0.95"${dashAttr}/>`);
+                    parts.push(`<line x1="${xOf(i).toFixed(1)}" y1="${yOf(vals[i]).toFixed(1)}" x2="${xOf(i + 1).toFixed(1)}" y2="${yOf(vals[i + 1]).toFixed(1)}" stroke="${s.color}" stroke-width="2.8" stroke-linecap="round" stroke-opacity="0.95"/>`);
                 }
 
                 for (let i = 0; i < 12; i++) {
@@ -190,7 +206,7 @@ STORY_SCRIPT_BODY: Final[str] = """
                     const strokeW = isInc ? '2.6' : '1.8';
                     const strokeCol = isInc ? s.color : 'var(--bg-surface)';
                     const ptCls = isInc ? 'chart-pt chart-pt-inc' : 'chart-pt';
-                    parts.push(`${markerPath(shape, cx, cy, isInc ? 5.0 : 4.6)} class="${ptCls}" data-month-idx="${i}" fill="${fill}" stroke="${strokeCol}" stroke-width="${strokeW}"/>`);
+                    parts.push(`${markerPath('circle', cx, cy, isInc ? 5.0 : 4.6)} class="${ptCls}" data-month-idx="${i}" fill="${fill}" stroke="${strokeCol}" stroke-width="${strokeW}"/>`);
                 }
             });
 
@@ -254,7 +270,7 @@ STORY_SCRIPT_BODY: Final[str] = """
             const gen = STORY_DATA.generation;
             const palette = STORY_DATA.solar_year_palette || STORY_DATA.year_palette;
             const yrs = genSelectedYears.length ? genSelectedYears : [String(gen.years[gen.years.length - 1] || '')];
-            const out = yrs.map((yr, idx) => {
+            return yrs.map((yr, idx) => {
                 const yrObj = gen.by_year[yr] || { values: [], statuses: [], days: [], annual_total_kwh: 0 };
                 return {
                     key: yr,
@@ -267,22 +283,6 @@ STORY_SCRIPT_BODY: Final[str] = """
                     isYearCompare: true
                 };
             });
-            if (genOverlayDemand && Array.isArray(gen.solar_hours_demand_by_month)) {
-                const t = I18N[currentLang] || I18N.en;
-                out.push({
-                    key: 'solar_dem',
-                    label: t.gen_legend_demand,
-                    color: '#0369a1',
-                    forceDash: '6 4',
-                    values: gen.solar_hours_demand_by_month,
-                    statuses: gen.solar_hours_demand_by_month.map(v => v === null ? 'no_data' : 'complete'),
-                    days: [],
-                    annual_total_kwh: gen.solar_hours_demand_by_month.reduce((acc, v) => acc + (v || 0), 0),
-                    isYearCompare: false,
-                    isReference: true
-                });
-            }
-            return out;
         }
 
         function renderSeriesStats(containerId, seriesList, isGen, isCompare) {
@@ -404,12 +404,8 @@ STORY_SCRIPT_BODY: Final[str] = """
             `;
         }
 
-        function renderLegendSwatchSvg(series, sIdx) {
-            const shape = STORY_DATA.shapes[sIdx % STORY_DATA.shapes.length];
-            const dash = series.forceDash || '';
-            const dashAttr = dash ? ` stroke-dasharray="${dash}"` : '';
-            const marker = markerPath(shape, 12, 6, 3.2) + ` fill="${series.color}"/>`;
-            return `<svg class="legend-svg-swatch" width="24" height="12" viewBox="0 0 24 12" aria-hidden="true"><line x1="1" y1="6" x2="23" y2="6" stroke="${series.color}" stroke-width="2.6"${dashAttr}/>${marker}</svg>`;
+        function renderLegendSwatchSvg(series) {
+            return `<svg class="legend-svg-swatch" width="24" height="12" viewBox="0 0 24 12" aria-hidden="true"><line x1="1" y1="6" x2="23" y2="6" stroke="${series.color}" stroke-width="2.6"/><circle cx="12" cy="6" r="3.4" fill="${series.color}"/></svg>`;
         }
 
         function renderAccessibleDataTable(containerId, seriesList, valueFormatter) {
@@ -441,8 +437,8 @@ STORY_SCRIPT_BODY: Final[str] = """
             const box = document.getElementById(containerId);
             if (!box) return;
             const t = I18N[currentLang] || I18N.en;
-            const items = seriesList.map((s, sIdx) =>
-                `<span class="legend-item">${renderLegendSwatchSvg(s, sIdx)}${escapeHtml(s.label)}</span>`
+            const items = seriesList.map(s =>
+                `<span class="legend-item">${renderLegendSwatchSvg(s)}${escapeHtml(s.label)}</span>`
             );
             if (hasIncompleteStatus(seriesList)) {
                 items.push(`<span class="legend-item">${renderIncompleteDotLegendSwatch()}${escapeHtml(t.legend_incomplete)}</span>`);
@@ -499,7 +495,99 @@ STORY_SCRIPT_BODY: Final[str] = """
             const yrBtns = years.map(y =>
                 `<button type="button" class="pill-btn ${genSelectedYears.includes(y) ? 'active' : ''}" data-yr="${escapeHtml(y)}" onclick="toggleGenYear(this.getAttribute('data-yr'))">${escapeHtml(y)}</button>`
             ).join('');
-            bar.innerHTML = `<strong>${escapeHtml(t.lbl_years)}:</strong> ${yrBtns}<label class="checkbox-pill"><input type="checkbox" ${genOverlayDemand ? 'checked' : ''} onchange="toggleGenDemand(this.checked)"> ${escapeHtml(t.toggle_daylight_demand)}</label>`;
+            bar.innerHTML = `<strong>${escapeHtml(t.lbl_years)}:</strong> ${yrBtns}`;
+        }
+
+        function renderGenerationBarSvg(seriesList) {
+            const svg = document.getElementById('generation-chart-svg');
+            if (!svg) return;
+            const t = I18N[currentLang] || I18N.en;
+            const width = 940;
+            const height = 340;
+            const padL = 74;
+            const padR = 26;
+            const padT = 30;
+            const padB = 46;
+            const chartW = width - padL - padR;
+            const chartH = height - padT - padB;
+            const slotW = chartW / 12;
+
+            const allNums = [];
+            seriesList.forEach(s => {
+                (s.values || []).forEach(v => { if (v !== null && v !== undefined) allNums.push(Number(v)); });
+            });
+
+            if (allNums.length === 0) {
+                svg.setAttribute('viewBox', `0 0 ${width} 140`);
+                svg.innerHTML = `<text x="${width / 2}" y="75" text-anchor="middle" class="axis-label">${escapeHtml(t.chart_empty)}</text>`;
+                return;
+            }
+
+            svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+            const axis = computeNiceYAxis(Math.max.apply(null, allNums.concat([1])));
+            const yMax = axis.yMax;
+            const parts = [];
+
+            for (let tier = 0; tier <= axis.nSteps; tier++) {
+                const tv = axis.step * tier;
+                const yp = padT + chartH - (chartH * (tier / axis.nSteps));
+                parts.push(`<line x1="${padL}" y1="${yp.toFixed(1)}" x2="${width - padR}" y2="${yp.toFixed(1)}" class="grid-line"/>`);
+                parts.push(`<text x="${padL - 10}" y="${(yp + 4).toFixed(1)}" text-anchor="end" class="axis-label">${escapeHtml(fmtTick(tv, axis.useMwh))}</text>`);
+            }
+
+            const nSeries = Math.max(1, seriesList.length);
+            const gap = nSeries > 1 ? 3 : 0;
+            const barW = nSeries === 1
+                ? Math.min(38, slotW * 0.54)
+                : Math.min(28, (slotW * 0.74 - gap * (nSeries - 1)) / nSeries);
+            const groupW = nSeries * barW + (nSeries - 1) * gap;
+
+            for (let mIdx = 0; mIdx < 12; mIdx++) {
+                const mCode = String(mIdx + 1).padStart(2, '0');
+                const mShort = (t.months && t.months[mCode]) || mCode;
+                const cx = padL + mIdx * slotW + slotW / 2;
+                const startX = cx - groupW / 2;
+                const tipPayload = escapeHtml(JSON.stringify({ chart: 'gen', mIdx: mIdx, mCode: mCode }));
+
+                parts.push(`<g class="chart-col" tabindex="0" data-month-idx="${mIdx}" data-line-tip="${tipPayload}" onmouseenter="showLineTooltip(event, this);syncCrosshair(${mIdx})" onfocus="showLineTooltip(event, this);syncCrosshair(${mIdx})" onmouseleave="hideTooltip();clearCrosshair()" onblur="hideTooltip();clearCrosshair()">`);
+                parts.push(`<rect x="${(cx - slotW / 2).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${chartH}" class="hover-bg"/>`);
+                parts.push(`<line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${padT + chartH}" class="crosshair-line"/>`);
+
+                seriesList.forEach((s, sIdx) => {
+                    const val = s.values ? s.values[mIdx] : null;
+                    if (val === null || val === undefined) return;
+                    const num = Number(val);
+                    const bh = Math.max(2, (num / yMax) * chartH);
+                    const by = padT + chartH - bh;
+                    const bx = startX + sIdx * (barW + gap);
+                    const st = s.statuses ? s.statuses[mIdx] : 'complete';
+                    if (st === 'incomplete') {
+                        const dPair = s.days && s.days[mIdx] ? s.days[mIdx] : null;
+                        const incTxt = (dPair && dPair[1] > 0) ? `${dPair[0]}/${dPair[1]}d` : '*';
+                        parts.push(`<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${s.color}" fill-opacity="0.38" stroke="${s.color}" stroke-width="1.8" stroke-dasharray="4 3"/>`);
+                        parts.push(`<text class="bar-inc-lbl" x="${(bx + barW / 2).toFixed(1)}" y="${Math.max(padT + 10, by - 5).toFixed(1)}" text-anchor="middle">${escapeHtml(incTxt)}</text>`);
+                    } else {
+                        parts.push(`<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${s.color}" fill-opacity="0.92"/>`);
+                    }
+                });
+
+                parts.push(`<text x="${cx.toFixed(1)}" y="${height - padB + 22}" text-anchor="middle" class="x-label" data-month="${mCode}">${escapeHtml(mShort)}</text>`);
+                parts.push(`</g>`);
+            }
+            svg.innerHTML = parts.join('');
+        }
+
+        function renderGenerationLegend(seriesList) {
+            const box = document.getElementById('gen-chart-legend');
+            if (!box) return;
+            const t = I18N[currentLang] || I18N.en;
+            const items = seriesList.map(s =>
+                `<span class="legend-item"><span class="legend-bar-swatch" style="background:${s.color};"></span>${escapeHtml(s.label)}</span>`
+            );
+            if (hasIncompleteStatus(seriesList)) {
+                items.push(`<span class="legend-item"><span class="legend-bar-swatch legend-bar-inc"></span>${escapeHtml(t.legend_incomplete)}</span>`);
+            }
+            box.innerHTML = items.join('');
         }
 
         function updateGenDynamicInsight(seriesList) {
@@ -646,8 +734,8 @@ STORY_SCRIPT_BODY: Final[str] = """
         function renderGenerationSection() {
             renderGenerationControls();
             const series = getActiveGenerationSeries();
-            renderLineChartSvg('generation-chart-svg', series, { chartType: 'gen' });
-            renderChartLegend('gen-chart-legend', series);
+            renderGenerationBarSvg(series);
+            renderGenerationLegend(series);
             renderSeriesStats('gen-chart-stats', series, true, false);
             updateGenDynamicInsight(series);
             renderAccessibleDataTable('gen-data-table-wrap', series, v => fmtKwh(v));
@@ -722,11 +810,6 @@ STORY_SCRIPT_BODY: Final[str] = """
             } else {
                 genSelectedYears = genSelectedYears.concat([yr]).sort();
             }
-            renderGenerationSection();
-        }
-
-        function toggleGenDemand(checked) {
-            genOverlayDemand = !!checked;
             renderGenerationSection();
         }
 
@@ -938,12 +1021,20 @@ STORY_SCRIPT_BODY: Final[str] = """
             svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
             let yMin = 0;
             let yMax = 100;
+            let yStep = 25;
             if (weatherMetric === 'temp') {
                 const rawMin = Math.min.apply(null, allNums);
                 const rawMax = Math.max.apply(null, allNums);
-                yMin = Math.floor((rawMin - 2) / 5) * 5;
-                yMax = Math.ceil((rawMax + 2) / 5) * 5;
+                yMin = Math.floor((rawMin - 1.5) / 5) * 5;
+                yMax = Math.ceil((rawMax + 1.5) / 5) * 5;
                 if (yMax <= yMin) yMax = yMin + 10;
+                if (yMax - yMin <= 30) {
+                    yStep = 5;
+                } else {
+                    yMin = Math.floor(yMin / 10) * 10;
+                    yMax = Math.ceil(yMax / 10) * 10;
+                    yStep = 10;
+                }
             }
 
             const parts = [];
@@ -952,9 +1043,10 @@ STORY_SCRIPT_BODY: Final[str] = """
                 parts.push(`<defs><linearGradient id="area-weather-clear" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${c0}" stop-opacity="0.18"/><stop offset="100%" stop-color="${c0}" stop-opacity="0.01"/></linearGradient></defs>`);
             }
 
-            for (let tier = 0; tier <= 4; tier++) {
-                const tv = yMin + ((yMax - yMin) / 4) * tier;
-                const yp = padT + chartH - (chartH * (tier / 4));
+            const nSteps = Math.max(1, Math.round((yMax - yMin) / yStep));
+            for (let tier = 0; tier <= nSteps; tier++) {
+                const tv = yMin + yStep * tier;
+                const yp = padT + chartH - (chartH * (tier / nSteps));
                 const lbl = weatherMetric === 'temp' ? `${tv.toFixed(0)} °C` : `${tv.toFixed(0)}%`;
                 parts.push(`<line x1="${padL}" y1="${yp.toFixed(1)}" x2="${width - padR}" y2="${yp.toFixed(1)}" class="grid-line"/>`);
                 parts.push(`<text x="${padL - 10}" y="${(yp + 4).toFixed(1)}" text-anchor="end" class="axis-label">${escapeHtml(lbl)}</text>`);
@@ -1005,8 +1097,7 @@ STORY_SCRIPT_BODY: Final[str] = """
                 }
             }
 
-            seriesList.forEach((s, sIdx) => {
-                const shape = STORY_DATA.shapes[sIdx % STORY_DATA.shapes.length];
+            seriesList.forEach(s => {
                 const vals = s.values || [];
                 const stats = s.statuses || [];
 
@@ -1024,7 +1115,7 @@ STORY_SCRIPT_BODY: Final[str] = """
                     const strokeW = isInc ? '2.6' : '1.8';
                     const strokeCol = isInc ? s.color : 'var(--bg-surface)';
                     const ptCls = isInc ? 'chart-pt chart-pt-inc' : 'chart-pt';
-                    parts.push(`${markerPath(shape, cx, cy, isInc ? 5.0 : 4.6)} class="${ptCls}" data-month-idx="${i}" fill="${fill}" stroke="${strokeCol}" stroke-width="${strokeW}"/>`);
+                    parts.push(`${markerPath('circle', cx, cy, isInc ? 5.0 : 4.6)} class="${ptCls}" data-month-idx="${i}" fill="${fill}" stroke="${strokeCol}" stroke-width="${strokeW}"/>`);
                 }
             });
 
@@ -1063,8 +1154,8 @@ STORY_SCRIPT_BODY: Final[str] = """
                 return;
             }
             if (seriesList.length === 0) { box.innerHTML = ''; return; }
-            const items = seriesList.map((s, sIdx) =>
-                `<span class="legend-item">${renderLegendSwatchSvg(s, sIdx)}${escapeHtml(s.label)}</span>`
+            const items = seriesList.map(s =>
+                `<span class="legend-item">${renderLegendSwatchSvg(s)}${escapeHtml(s.label)}</span>`
             );
             if (weatherMetric === 'temp' && seriesList.length === 1) {
                 items.push(`<span class="legend-item"><span class="legend-bar-swatch" style="background:${seriesList[0].color};opacity:0.25;"></span>${escapeHtml(t.weather_band_note)}</span>`);
@@ -1528,138 +1619,6 @@ STORY_SCRIPT_BODY: Final[str] = """
             placeTooltip(evt, tip);
         }
 
-        function toggleSharesHighlight(cupsId) {
-            sharesHighlightCups = sharesHighlightCups === cupsId ? '' : cupsId;
-            renderMonthlySharesSection();
-        }
-
-        function showSharesTooltip(evt, el) {
-            const raw = el.getAttribute('data-shares-tip');
-            if (!raw) return;
-            const info = JSON.parse(raw);
-            const t = I18N[currentLang] || I18N.en;
-            const mFull = (t.months_full && t.months_full[info.mCode]) || info.mCode;
-            const sim = STORY_DATA.simulator || {};
-            const prec = typeof sim.precision === 'number' ? sim.precision : 1;
-            const entries = (sim.monthly_shares && sim.monthly_shares[info.mCode]) || [];
-            const tip = document.getElementById('tooltip');
-            if (!entries.length) {
-                tip.innerHTML = `<div style="font-weight:700;">🧩 ${escapeHtml(mFull)}</div><div class="muted">${escapeHtml(t.tip_no_data)}</div>`;
-                placeTooltip(evt, tip);
-                return;
-            }
-            const rowsHtml = entries.map(e => {
-                const isHl = !sharesHighlightCups || sharesHighlightCups === e.cups;
-                const opStyle = isHl ? '' : 'opacity:0.5;';
-                return `<div style="display:flex;justify-content:space-between;gap:12px;margin-top:3px;${opStyle}"><span><span class="color-dot" style="background:${e.color};"></span>${escapeHtml(e.use || e.cups)}</span><strong>${Number(e.pct).toFixed(prec)}%</strong></div>`;
-            }).join('');
-            tip.innerHTML = `<div style="font-weight:700;border-bottom:1px solid rgba(255,255,255,0.16);padding-bottom:4px;margin-bottom:5px;">🧩 ${escapeHtml(mFull)} · ${escapeHtml(t.shares_tip_title)}</div>${rowsHtml}`;
-            placeTooltip(evt, tip);
-        }
-
-        function renderMonthlySharesSection() {
-            const svg = document.getElementById('monthly-shares-chart-svg');
-            const legendBox = document.getElementById('shares-chart-legend');
-            const tblWrap = document.getElementById('shares-data-table-wrap');
-            if (!svg) return;
-            const sim = STORY_DATA.simulator || {};
-            const mShares = sim.monthly_shares || {};
-            const activeMonths = sim.active_months || [];
-            const cupsOrder = STORY_DATA.cups || [];
-            const prec = typeof sim.precision === 'number' ? sim.precision : 1;
-            const t = I18N[currentLang] || I18N.en;
-
-            const width = 940;
-            const height = 310;
-            const padL = 56;
-            const padR = 24;
-            const padT = 22;
-            const padB = 42;
-            const chartW = width - padL - padR;
-            const chartH = height - padT - padB;
-            const slotW = chartW / 12;
-            const barW = Math.min(40, slotW * 0.56);
-
-            if (!activeMonths.length || !cupsOrder.length) {
-                svg.setAttribute('viewBox', `0 0 ${width} 130`);
-                svg.innerHTML = `<text x="${width / 2}" y="70" text-anchor="middle" class="axis-label">${escapeHtml(t.chart_empty)}</text>`;
-                if (legendBox) legendBox.innerHTML = '';
-                if (tblWrap) tblWrap.innerHTML = '';
-                return;
-            }
-
-            svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-            const parts = [];
-            [0, 25, 50, 75, 100].forEach(tv => {
-                const yp = padT + chartH - (chartH * (tv / 100));
-                parts.push(`<line x1="${padL}" y1="${yp.toFixed(1)}" x2="${width - padR}" y2="${yp.toFixed(1)}" class="grid-line"/>`);
-                parts.push(`<text x="${padL - 10}" y="${(yp + 4).toFixed(1)}" text-anchor="end" class="axis-label">${tv}%</text>`);
-            });
-
-            for (let mIdx = 0; mIdx < 12; mIdx++) {
-                const mCode = String(mIdx + 1).padStart(2, '0');
-                const mShort = (t.months && t.months[mCode]) || mCode;
-                const cx = padL + mIdx * slotW + slotW / 2;
-                const bx = cx - barW / 2;
-                const entries = mShares[mCode] || [];
-                const pctByCups = {};
-                entries.forEach(e => { pctByCups[e.cups] = Number(e.pct || 0); });
-                const tipPayload = escapeHtml(JSON.stringify({ mIdx: mIdx, mCode: mCode }));
-
-                parts.push(`<g class="chart-col" tabindex="0" data-month-idx="${mIdx}" data-shares-tip="${tipPayload}" onmouseenter="showSharesTooltip(event, this);syncCrosshair(${mIdx})" onfocus="showSharesTooltip(event, this);syncCrosshair(${mIdx})" onmouseleave="hideTooltip();clearCrosshair()" onblur="hideTooltip();clearCrosshair()">`);
-                parts.push(`<rect x="${(cx - slotW / 2).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${chartH}" class="hover-bg"/>`);
-                parts.push(`<line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${padT + chartH}" class="crosshair-line"/>`);
-
-                let accH = 0;
-                cupsOrder.forEach(cMeta => {
-                    const pct = pctByCups[cMeta.cups] || 0;
-                    if (pct <= 0) return;
-                    const sh = (pct / 100) * chartH;
-                    const sy = padT + chartH - accH - sh;
-                    accH += sh;
-                    const isHl = !sharesHighlightCups || sharesHighlightCups === cMeta.cups;
-                    const fillOp = isHl ? '0.94' : '0.22';
-                    parts.push(`<rect class="share-seg" x="${bx.toFixed(1)}" y="${sy.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1.5, sh).toFixed(1)}" rx="2" fill="${cMeta.color}" fill-opacity="${fillOp}" stroke="var(--bg-surface)" stroke-width="0.8"/>`);
-                    if (pct >= 12 && isHl) {
-                        const lblStr = `${Math.round(pct)}%`;
-                        parts.push(`<text class="share-seg-lbl" x="${cx.toFixed(1)}" y="${(sy + sh / 2 + 3.5).toFixed(1)}" text-anchor="middle">${lblStr}</text>`);
-                    }
-                });
-
-                parts.push(`<text x="${cx.toFixed(1)}" y="${height - padB + 22}" text-anchor="middle" class="x-label" data-month="${mCode}">${escapeHtml(mShort)}</text>`);
-                parts.push(`</g>`);
-            }
-            svg.innerHTML = parts.join('');
-
-            if (legendBox) {
-                legendBox.innerHTML = cupsOrder.map(c => {
-                    const isAct = sharesHighlightCups === c.cups;
-                    const isDim = sharesHighlightCups && !isAct;
-                    const cls = `legend-btn${isAct ? ' is-active' : ''}${isDim ? ' is-dimmed' : ''}`;
-                    return `<button type="button" class="${cls}" aria-pressed="${isAct ? 'true' : 'false'}" data-cups="${escapeHtml(c.cups)}" onclick="toggleSharesHighlight(this.getAttribute('data-cups'))"><span class="color-dot" style="background:${c.color};margin-right:0;"></span>${escapeHtml(c.use || c.cups)}</button>`;
-                }).join('');
-            }
-
-            if (tblWrap) {
-                const headCols = cupsOrder.map(c => `<th scope="col" class="num">${escapeHtml(c.use || c.cups)}</th>`).join('');
-                const rows = [];
-                for (let mIdx = 0; mIdx < 12; mIdx++) {
-                    const mCode = String(mIdx + 1).padStart(2, '0');
-                    const mFull = (t.months_full && t.months_full[mCode]) || mCode;
-                    const entries = mShares[mCode] || [];
-                    if (!entries.length) continue;
-                    const pctByCups = {};
-                    entries.forEach(e => { pctByCups[e.cups] = Number(e.pct || 0); });
-                    const cells = cupsOrder.map(c => {
-                        const v = pctByCups[c.cups];
-                        return v !== undefined ? `<td class="num">${Number(v).toFixed(prec)}%</td>` : `<td class="num muted">—</td>`;
-                    }).join('');
-                    rows.push(`<tr><th scope="row">${escapeHtml(mFull)}</th>${cells}</tr>`);
-                }
-                tblWrap.innerHTML = `<table><thead><tr><th scope="col">${escapeHtml(t.tbl_col_month)}</th>${headCols}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
-            }
-        }
-
         function syncCrosshair(mIdx) {
             clearCrosshair();
             if (mIdx === null || mIdx === undefined) return;
@@ -1836,7 +1795,6 @@ STORY_SCRIPT_BODY: Final[str] = """
             renderWeatherSection();
             renderGenerationSection();
             renderImpactSection();
-            renderMonthlySharesSection();
         }
 
         function setTheme(theme) {
@@ -1853,7 +1811,6 @@ STORY_SCRIPT_BODY: Final[str] = """
             renderWeatherSection();
             renderGenerationSection();
             renderImpactSection();
-            renderMonthlySharesSection();
         }
 
         function toggleTheme() {
@@ -1946,7 +1903,6 @@ STORY_SCRIPT_BODY: Final[str] = """
             renderWeatherSection();
             renderGenerationSection();
             renderImpactSection();
-            renderMonthlySharesSection();
             initScrollChrome();
             initKeyboardA11y();
         })();

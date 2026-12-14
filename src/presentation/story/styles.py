@@ -629,26 +629,8 @@ STORY_CSS_STYLES: Final[str] = """
         .chart-col.is-synced-hover .crosshair-line { opacity: 0.85; }
         .chart-pt { transition: stroke-width 0.14s ease, filter 0.14s ease; pointer-events: none; }
         .chart-pt.is-synced-hover { stroke-width: 3.4px; filter: drop-shadow(0 0 4px rgba(3, 105, 161, 0.55)); }
-        .share-seg { transition: fill-opacity 0.16s ease; }
-        .share-seg-lbl { font-size: 10px; font-weight: 700; fill: #ffffff; pointer-events: none; font-family: var(--font-sans); }
-        .legend-btn {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.4rem;
-            border: 1px solid var(--border-subtle);
-            background: var(--bg-subtle);
-            color: var(--text-main);
-            border-radius: 999px;
-            padding: 0.28rem 0.68rem;
-            font-size: 0.8rem;
-            font-weight: 600;
-            font-family: inherit;
-            cursor: pointer;
-            transition: opacity 0.15s, border-color 0.15s, background 0.15s;
-        }
-        .legend-btn:hover { background: var(--bg-card-hover); border-color: var(--border-strong); }
-        .legend-btn.is-active { border-color: var(--accent-demand); background: var(--bg-surface); box-shadow: 0 0 0 1px var(--accent-demand); }
-        .legend-btn.is-dimmed { opacity: 0.45; }
+        .bar-inc-lbl { font-size: 9.5px; font-weight: 700; fill: var(--text-muted); font-family: var(--font-sans); pointer-events: none; }
+        .legend-bar-inc { background: rgba(154, 52, 18, 0.28); border: 1.5px dashed var(--accent-solar); }
         .impact-partial-badge {
             display: inline-flex;
             align-items: center;
